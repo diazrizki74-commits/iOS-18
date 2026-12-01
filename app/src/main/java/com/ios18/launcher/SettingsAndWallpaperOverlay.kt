@@ -1,13 +1,24 @@
 package com.ios18.launcher
 
 import android.app.Activity
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -19,6 +30,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class SettingsAndWallpaperOverlay(
     private val activity: Activity,
@@ -68,7 +81,7 @@ class SettingsAndWallpaperOverlay(
         }
     }
 
-    private fun attachGlassOverlay(bgHex: String = "#A6090B10"): FrameLayout {
+    private fun attachOverlay(bgHex: String): FrameLayout {
         dismiss()
         val host = activity.findViewById<ViewGroup>(android.R.id.content)
         val root = FrameLayout(activity).apply {
@@ -84,14 +97,14 @@ class SettingsAndWallpaperOverlay(
             )
         )
         activeView = root
-        root.animate().alpha(1f).setDuration(180).start()
+        root.animate().alpha(1f).setDuration(170).start()
         return root
     }
 
     private fun iosSwitch(checked: Boolean): FrameLayout {
         val wrap = FrameLayout(activity).apply {
-            background = roundBg(if (checked) "#FF34C759" else "#40FFFFFF", 14f)
-            layoutParams = LinearLayout.LayoutParams(px(46), px(27))
+            background = roundBg(if (checked) "#FF34C759" else "#FFE9E9EB", 15f)
+            layoutParams = LinearLayout.LayoutParams(px(50), px(30))
             setPadding(px(2), px(2), px(2), px(2))
         }
         val thumb = View(activity).apply {
@@ -99,7 +112,8 @@ class SettingsAndWallpaperOverlay(
                 shape = GradientDrawable.OVAL
                 setColor(Color.WHITE)
             }
-            layoutParams = FrameLayout.LayoutParams(px(23), px(23)).apply {
+            elevation = 2f * dp
+            layoutParams = FrameLayout.LayoutParams(px(26), px(26)).apply {
                 gravity = if (checked) Gravity.END else Gravity.START
             }
         }
@@ -123,12 +137,12 @@ class SettingsAndWallpaperOverlay(
     )
 
     // =====================================================================
-    // 1. HALAMAN PENGATURAN (Frosted Glass iOS Style)
+    // 1. HALAMAN PENGATURAN (iOS 18 Solid Light UI + Vector Icons)
     // =====================================================================
 
-    private data class GlassRow(
+    private data class SettingItem(
         val iconBg: String,
-        val symbol: String,
+        val iconType: String,
         val title: String,
         val valueText: String? = null,
         val toggle: Boolean? = null,
@@ -136,37 +150,63 @@ class SettingsAndWallpaperOverlay(
     )
 
     fun showSettings() {
-        val root = attachGlassOverlay("#B30B0D14")
+        val root = attachOverlay("#FFF2F2F7")
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(26), px(16), px(18))
+            setPadding(px(16), px(22), px(16), px(16))
         }
 
-        val header = LinearLayout(activity).apply {
+        // Top Bar "< Home"
+        val topBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(4), 0, 0, px(14))
+            setPadding(0, 0, 0, px(4))
         }
-        header.addView(TextView(activity).apply {
-            text = "Pengaturan"
-            setTextColor(Color.WHITE)
-            textSize = 30f
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(TextView(activity).apply {
-            text = "‹"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2EFFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams(px(36), px(36))
+        topBar.addView(TextView(activity).apply {
+            text = "‹ Home"
+            setTextColor(Color.parseColor("#FF007AFF"))
+            textSize = 17f
+            setPadding(0, px(4), px(12), px(4))
             setOnClickListener { dismiss() }
         })
-        page.addView(header)
+        page.addView(topBar)
+
+        // Large Bold Title "Pengaturan"
+        page.addView(TextView(activity).apply {
+            text = "Pengaturan"
+            setTextColor(Color.BLACK)
+            textSize = 33f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, px(10))
+        })
+
+        // iOS Search Bar
+        val searchBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg("#FFE3E3E8", 10f)
+            setPadding(px(10), 0, px(10), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                px(36)
+            ).apply { bottomMargin = px(14) }
+        }
+        searchBox.addView(ImageView(activity).apply {
+            setImageDrawable(IosGlyphDrawable("search", Color.parseColor("#FF8E8E93")))
+            layoutParams = LinearLayout.LayoutParams(px(16), px(16))
+        })
+        val searchInput = EditText(activity).apply {
+            hint = "Search"
+            setHintTextColor(Color.parseColor("#FF8E8E93"))
+            setTextColor(Color.BLACK)
+            textSize = 16f
+            isSingleLine = true
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(px(8), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        }
+        searchBox.addView(searchInput)
+        page.addView(searchBox)
 
         val scroll = ScrollView(activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -176,195 +216,417 @@ class SettingsAndWallpaperOverlay(
         page.addView(scroll)
         root.addView(page)
 
-        // Hero Card
-        val hero = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = roundBg("#22FFFFFF", 22f, "#26FFFFFF")
-            setPadding(px(14), px(14), px(16), px(14))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = px(14) }
-            setOnClickListener { showWallpaperCarousel() }
-        }
-        hero.addView(TextView(activity).apply {
-            text = "iOS\n18"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#4F46E5"))
-            ).apply { cornerRadius = 15f * dp }
-            layoutParams = LinearLayout.LayoutParams(px(54), px(54))
-        })
-        val heroTxt = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginStart = px(14) }
-        }
-        heroTxt.addView(TextView(activity).apply {
-            text = "iOS 18 Launcher"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        heroTxt.addView(TextView(activity).apply {
-            text = "iOS 18 adalah layar utama Anda"
-            setTextColor(Color.parseColor("#A6FFFFFF"))
-            textSize = 13f
-        })
-        hero.addView(heroTxt)
-        hero.addView(TextView(activity).apply {
-            text = "›"
-            textSize = 20f
-            setTextColor(Color.parseColor("#66FFFFFF"))
-        })
-        content.addView(hero)
-
-        val pillLabel = when (prefs.searchPillSize) {
-            0 -> "Kecil"
-            2 -> "Besar"
-            else -> "Sedang"
-        }
-
-        val group1 = listOf(
-            GlassRow("#8E8E93", "⚙", "Umum", if (getLibMode() == 0) "Kategori" else "A-Z") {
-                onToggleLibMode()
-                showSettings()
-            },
-            GlassRow("#5856D6", "✦", "Dynamic Island", toggle = prefs.showDynamicIsland) {
-                prefs.showDynamicIsland = !prefs.showDynamicIsland
-                onRefreshAll()
-                showSettings()
-            },
-            GlassRow("#0A84FF", "📱", "Bilah Status", toggle = prefs.showStatusBar) {
-                prefs.showStatusBar = !prefs.showStatusBar
-                onRefreshAll()
-                showSettings()
-            },
-            GlassRow("#34C759", "☁", "Backup and Restore") {
-                Toast.makeText(activity, "Konfigurasi tersimpan di perangkat", Toast.LENGTH_SHORT).show()
-            },
-            GlassRow("#007AFF", "🌐", "Bahasa", if (prefs.appLanguage == "en") "English" else "Indonesia") {
-                prefs.appLanguage = if (prefs.appLanguage == "id") "en" else "id"
-                onRefreshAll()
-                showSettings()
-            },
-            GlassRow("#5E5CE6", "⊞", "Kisi layar", "${prefs.gridColumns}×${prefs.gridRows}") {
-                dismiss()
-                onOpenGridSettings()
-            },
-            GlassRow("#38BDF8", "☀", "Weather", toggle = prefs.showWeatherWidget) {
-                prefs.showWeatherWidget = !prefs.showWeatherWidget
-                onRefreshAll()
-                showSettings()
+        fun buildGroups(): List<List<SettingItem>> {
+            val pillLabel = when (prefs.searchPillSize) {
+                0 -> "Kecil"
+                2 -> "Besar"
+                else -> "Sedang"
             }
-        )
+            val iconModeLabel = when (prefs.iconThemeMode) {
+                1 -> "Dark"
+                2 -> "Tinted"
+                else -> "Light"
+            }
 
-        val group2 = listOf(
-            GlassRow("#FF2D55", "🎨", "Warna dinamis", toggle = prefs.dynamicColors) {
-                prefs.dynamicColors = !prefs.dynamicColors
-                prefs.iconThemeMode = if (prefs.dynamicColors) 2 else 0
-                if (prefs.dynamicColors) {
-                    val colors = arrayOf("#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24")
-                    prefs.tintColor = Color.parseColor(colors.random())
+            val group1 = listOf(
+                SettingItem("#5856D6", "island", "Dynamic Island", toggle = prefs.showDynamicIsland) {
+                    prefs.showDynamicIsland = !prefs.showDynamicIsland
+                    onRefreshAll()
+                },
+                SettingItem("#007AFF", "signal", "Bilah Status", toggle = prefs.showStatusBar) {
+                    prefs.showStatusBar = !prefs.showStatusBar
+                    onRefreshAll()
+                },
+                SettingItem("#34C759", "cloud", "Backup & Restore") {
+                    Toast.makeText(activity, "Konfigurasi tersimpan di perangkat", Toast.LENGTH_SHORT).show()
+                },
+                SettingItem("#007AFF", "globe", "Bahasa", if (prefs.appLanguage == "en") "English" else "Indonesia") {
+                    prefs.appLanguage = if (prefs.appLanguage == "id") "en" else "id"
+                    onRefreshAll()
+                },
+                SettingItem("#32ADE6", "weather", "Weather Widget", toggle = prefs.showWeatherWidget) {
+                    prefs.showWeatherWidget = !prefs.showWeatherWidget
+                    onRefreshAll()
                 }
-                onRefreshAll()
-                showSettings()
-            },
-            GlassRow("#5856D6", "🖼", "Kaca & Buram", presets.getOrNull(prefs.wallpaperPreset)?.name ?: "Wallpaper") {
-                showWallpaperCarousel()
-            },
-            GlassRow("#FF375F", "✦", "Ikon", when (prefs.iconThemeMode) { 1 -> "Dark"; 2 -> "Tinted"; else -> "Light" }) {
-                dismiss()
-                onOpenHomeMenu()
-            },
-            GlassRow("#30B0C7", "🔍", "Search Pill", "${prefs.searchPillHeightOffset}dp • $pillLabel") {
-                dismiss()
-                onOpenSearchPillSettings()
-            },
-            GlassRow("#FF9500", "◫", "Widget") {
-                dismiss()
-                onOpenWidgets()
-            },
-            GlassRow("#30B0C7", "★", "Library Suggestions", toggle = getLibSuggest()) {
-                onToggleLibSuggest()
-                showSettings()
-            },
-            GlassRow("#64D2FF", "✦", "Newly Added Apps", toggle = getLibNew()) {
-                onToggleLibNew()
-                showSettings()
-            },
-            GlassRow("#8E8E93", "↺", "Reset Hidden Apps") {
-                onResetHiddenApps()
-                Toast.makeText(activity, "Semua aplikasi ditampilkan kembali", Toast.LENGTH_SHORT).show()
-            }
-        )
+            )
 
-        for (rows in listOf(group1, group2)) {
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                background = roundBg("#22FFFFFF", 22f, "#26FFFFFF")
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = px(14) }
-            }
-            rows.forEachIndexed { idx, r ->
-                val row = LinearLayout(activity).apply {
+            val group2 = listOf(
+                SettingItem("#8E8E93", "gear", "Umum & App Library", if (getLibMode() == 0) "Kategori" else "A-Z") {
+                    onToggleLibMode()
+                },
+                SettingItem("#5856D6", "grid", "Kisi layar", "${prefs.gridColumns}×${prefs.gridRows}") {
+                    dismiss()
+                    onOpenGridSettings()
+                },
+                SettingItem("#30B0C7", "search", "Search Pill", "${prefs.searchPillHeightOffset}dp • $pillLabel") {
+                    dismiss()
+                    onOpenSearchPillSettings()
+                },
+                SettingItem("#007AFF", "brush", "Ikon & Tampilan", iconModeLabel) {
+                    dismiss()
+                    onOpenHomeMenu()
+                },
+                SettingItem("#FF2D55", "palette", "Warna dinamis", toggle = prefs.dynamicColors) {
+                    prefs.dynamicColors = !prefs.dynamicColors
+                    prefs.iconThemeMode = if (prefs.dynamicColors) 2 else 0
+                    if (prefs.dynamicColors) {
+                        val colors = arrayOf("#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24")
+                        prefs.tintColor = Color.parseColor(colors.random())
+                    }
+                    onRefreshAll()
+                },
+                SettingItem("#AF52DE", "wallpaper", "Wallpaper & Gaya", presets.getOrNull(prefs.wallpaperPreset)?.name ?: "Wallpaper") {
+                    showWallpaperCarousel()
+                },
+                SettingItem("#FF9500", "widget", "Widget") {
+                    dismiss()
+                    onOpenWidgets()
+                },
+                SettingItem("#5AC8FA", "sparkle", "Library Suggestions", toggle = getLibSuggest()) {
+                    onToggleLibSuggest()
+                },
+                SettingItem("#8E8E93", "reset", "Reset Hidden Apps") {
+                    onResetHiddenApps()
+                    Toast.makeText(activity, "Semua aplikasi ditampilkan kembali", Toast.LENGTH_SHORT).show()
+                }
+            )
+
+            return listOf(group1, group2)
+        }
+
+        fun renderList(q: String) {
+            content.removeAllViews()
+            val query = q.trim().lowercase()
+
+            // Hero Card (tampil jika tidak sedang mencari)
+            if (query.isEmpty()) {
+                val hero = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(px(14), px(12), px(14), px(12))
-                    setOnClickListener { r.onClick() }
+                    background = roundBg("#FFFFFFFF", 12f)
+                    setPadding(px(16), px(12), px(14), px(12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = px(18) }
+                    setOnClickListener { showWallpaperCarousel() }
                 }
-                row.addView(TextView(activity).apply {
-                    text = r.symbol
-                    textSize = 15f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    background = roundBg(r.iconBg, 9f)
-                    layoutParams = LinearLayout.LayoutParams(px(32), px(32))
+
+                val emblem = FrameLayout(activity).apply {
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.parseColor("#D1D1D6"), Color.parseColor("#8E8E93"))
+                    ).apply { shape = GradientDrawable.OVAL }
+                    layoutParams = LinearLayout.LayoutParams(px(54), px(54))
+                    setPadding(px(3), px(3), px(3), px(3))
+                }
+                val emblemInner = FrameLayout(activity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#2C2C2E"))
+                    }
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+                emblemInner.addView(ImageView(activity).apply {
+                    setImageDrawable(IosGlyphDrawable("gear", Color.parseColor("#E5E5EA")))
+                    setPadding(px(11), px(11), px(11), px(11))
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                 })
-                row.addView(TextView(activity).apply {
-                    text = r.title
-                    setTextColor(Color.WHITE)
-                    textSize = 15f
+                emblem.addView(emblemInner)
+                hero.addView(emblem)
+
+                val heroTxt = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { marginStart = px(14) }
+                }
+                heroTxt.addView(TextView(activity).apply {
+                    text = "iOS 18 Launcher"
+                    setTextColor(Color.BLACK)
+                    textSize = 19f
                 })
-                if (r.toggle != null) {
-                    row.addView(iosSwitch(r.toggle))
-                } else {
-                    if (r.valueText != null) {
+                heroTxt.addView(TextView(activity).apply {
+                    text = "Home Layout, Kisi Layar, Wallpaper & Widget"
+                    setTextColor(Color.parseColor("#FF8E8E93"))
+                    textSize = 13f
+                    maxLines = 1
+                })
+                hero.addView(heroTxt)
+                hero.addView(TextView(activity).apply {
+                    text = "›"
+                    textSize = 20f
+                    setTextColor(Color.parseColor("#FFC7C7CC"))
+                })
+                content.addView(hero)
+            }
+
+            for (group in buildGroups()) {
+                val filtered = group.filter {
+                    query.isEmpty() ||
+                        it.title.lowercase().contains(query) ||
+                        (it.valueText?.lowercase()?.contains(query) == true)
+                }
+                if (filtered.isEmpty()) continue
+
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundBg("#FFFFFFFF", 12f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = px(18) }
+                }
+
+                filtered.forEachIndexed { idx, item ->
+                    val row = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(16), px(11), px(14), px(11))
+                        setOnClickListener {
+                            item.onClick()
+                            if (activeView == root) {
+                                renderList(searchInput.text?.toString() ?: "")
+                            }
+                        }
+                    }
+
+                    // iOS Rounded Square Badge + Custom Vector Drawable (NO EMOJI)
+                    val iconBox = FrameLayout(activity).apply {
+                        background = roundBg(item.iconBg, 7f)
+                        layoutParams = LinearLayout.LayoutParams(px(30), px(30))
+                    }
+                    iconBox.addView(ImageView(activity).apply {
+                        setImageDrawable(IosGlyphDrawable(item.iconType, Color.WHITE))
+                        setPadding(px(6), px(6), px(6), px(6))
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    })
+                    row.addView(iconBox)
+
+                    row.addView(TextView(activity).apply {
+                        text = item.title
+                        setTextColor(Color.BLACK)
+                        textSize = 16f
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { marginStart = px(14) }
+                    })
+
+                    if (item.toggle != null) {
+                        row.addView(iosSwitch(item.toggle))
+                    } else {
+                        if (item.valueText != null) {
+                            row.addView(TextView(activity).apply {
+                                text = item.valueText
+                                setTextColor(Color.parseColor("#FF8E8E93"))
+                                textSize = 15f
+                                setPadding(0, 0, px(6), 0)
+                            })
+                        }
                         row.addView(TextView(activity).apply {
-                            text = r.valueText
-                            setTextColor(Color.parseColor("#99FFFFFF"))
-                            textSize = 14f
-                            setPadding(0, 0, px(6), 0)
+                            text = "›"
+                            textSize = 20f
+                            setTextColor(Color.parseColor("#FFC7C7CC"))
                         })
                     }
-                    row.addView(TextView(activity).apply {
-                        text = "›"
-                        textSize = 20f
-                        setTextColor(Color.parseColor("#66FFFFFF"))
-                    })
+
+                    card.addView(row)
+                    if (idx < filtered.lastIndex) {
+                        card.addView(View(activity).apply {
+                            setBackgroundColor(Color.parseColor("#FFC6C6C8"))
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (0.5f * dp).toInt().coerceAtLeast(1)
+                            ).apply { marginStart = px(60) }
+                        })
+                    }
                 }
-                card.addView(row)
-                if (idx < rows.lastIndex) {
-                    card.addView(View(activity).apply {
-                        setBackgroundColor(Color.parseColor("#18FFFFFF"))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            px(1).coerceAtLeast(1)
-                        ).apply { marginStart = px(60) }
-                    })
+
+                content.addView(card)
+            }
+        }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                renderList(s?.toString() ?: "")
+            }
+        })
+        renderList("")
+    }
+
+    // =====================================================================
+    // Custom SF-Style Vector Icon Drawable (Tanpa Emoji)
+    // =====================================================================
+
+    private class IosGlyphDrawable(
+        private val type: String,
+        private val tintColor: Int
+    ) : Drawable() {
+
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tintColor
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tintColor
+            style = Paint.Style.FILL
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = bounds.left + w / 2f
+            val cy = bounds.top + h / 2f
+            val u = minOf(w, h) / 24f
+            strokePaint.strokeWidth = 2.0f * u
+
+            when (type) {
+                "gear" -> {
+                    val outer = 9.2f * u
+                    val inner = 6.2f * u
+                    canvas.drawCircle(cx, cy, 3.0f * u, strokePaint)
+                    canvas.drawCircle(cx, cy, inner, strokePaint)
+                    for (i in 0 until 8) {
+                        val a = Math.toRadians((i * 45).toDouble())
+                        val x1 = cx + (inner * cos(a)).toFloat()
+                        val y1 = cy + (inner * sin(a)).toFloat()
+                        val x2 = cx + (outer * cos(a)).toFloat()
+                        val y2 = cy + (outer * sin(a)).toFloat()
+                        canvas.drawLine(x1, y1, x2, y2, strokePaint)
+                    }
+                }
+                "island" -> {
+                    val r = RectF(cx - 6.5f * u, cy - 10f * u, cx + 6.5f * u, cy + 10f * u)
+                    canvas.drawRoundRect(r, 3f * u, 3f * u, strokePaint)
+                    val pill = RectF(cx - 3.2f * u, cy - 7.5f * u, cx + 3.2f * u, cy - 5.5f * u)
+                    canvas.drawRoundRect(pill, 1f * u, 1f * u, fillPaint)
+                }
+                "signal" -> {
+                    for (i in 0 until 4) {
+                        val bx = cx - 6.5f * u + i * 4.3f * u
+                        val topY = cy + 6f * u - (i + 1) * 3.2f * u
+                        val r = RectF(bx - 1.2f * u, topY, bx + 1.2f * u, cy + 7.5f * u)
+                        canvas.drawRoundRect(r, 0.8f * u, 0.8f * u, fillPaint)
+                    }
+                }
+                "cloud" -> {
+                    canvas.drawCircle(cx - 3.5f * u, cy + 1f * u, 4.2f * u, fillPaint)
+                    canvas.drawCircle(cx + 1.2f * u, cy - 1.8f * u, 5.2f * u, fillPaint)
+                    canvas.drawCircle(cx + 5.2f * u, cy + 1.5f * u, 3.6f * u, fillPaint)
+                    val base = RectF(cx - 5f * u, cy + 0.5f * u, cx + 6f * u, cy + 5.2f * u)
+                    canvas.drawRoundRect(base, 2f * u, 2f * u, fillPaint)
+                }
+                "globe" -> {
+                    val rad = 8.5f * u
+                    canvas.drawCircle(cx, cy, rad, strokePaint)
+                    canvas.drawOval(RectF(cx - 4.2f * u, cy - rad, cx + 4.2f * u, cy + rad), strokePaint)
+                    canvas.drawLine(cx - rad, cy, cx + rad, cy, strokePaint)
+                }
+                "grid" -> {
+                    val gap = 1.6f * u
+                    val sz = 6.5f * u
+                    canvas.drawRoundRect(RectF(cx - gap - sz, cy - gap - sz, cx - gap, cy - gap), 1.8f * u, 1.8f * u, fillPaint)
+                    canvas.drawRoundRect(RectF(cx + gap, cy - gap - sz, cx + gap + sz, cy - gap), 1.8f * u, 1.8f * u, fillPaint)
+                    canvas.drawRoundRect(RectF(cx - gap - sz, cy + gap, cx - gap, cy + gap + sz), 1.8f * u, 1.8f * u, fillPaint)
+                    canvas.drawRoundRect(RectF(cx + gap, cy + gap, cx + gap + sz, cy + gap + sz), 1.8f * u, 1.8f * u, fillPaint)
+                }
+                "weather" -> {
+                    canvas.drawCircle(cx - 3f * u, cy - 3.5f * u, 4f * u, fillPaint)
+                    canvas.drawCircle(cx - 1.5f * u, cy + 3f * u, 3.5f * u, fillPaint)
+                    canvas.drawCircle(cx + 2.8f * u, cy + 1.2f * u, 4.2f * u, fillPaint)
+                    canvas.drawCircle(cx + 6f * u, cy + 3.2f * u, 3f * u, fillPaint)
+                    canvas.drawRect(cx - 1.5f * u, cy + 2f * u, cx + 6f * u, cy + 6.5f * u, fillPaint)
+                }
+                "palette" -> {
+                    canvas.drawCircle(cx, cy, 8.2f * u, strokePaint)
+                    canvas.drawCircle(cx - 3f * u, cy - 2.5f * u, 1.5f * u, fillPaint)
+                    canvas.drawCircle(cx + 3f * u, cy - 2.5f * u, 1.5f * u, fillPaint)
+                    canvas.drawCircle(cx - 3.5f * u, cy + 2.5f * u, 1.5f * u, fillPaint)
+                    canvas.drawCircle(cx + 2.5f * u, cy + 3f * u, 2f * u, fillPaint)
+                }
+                "wallpaper" -> {
+                    for (i in 0 until 6) {
+                        val a = Math.toRadians((i * 60).toDouble())
+                        val px = cx + (4.2f * u * cos(a)).toFloat()
+                        val py = cy + (4.2f * u * sin(a)).toFloat()
+                        canvas.drawCircle(px, py, 3.2f * u, strokePaint)
+                    }
+                    canvas.drawCircle(cx, cy, 2f * u, fillPaint)
+                }
+                "brush" -> {
+                    val p = Path().apply {
+                        moveTo(cx - 6f * u, cy + 6f * u)
+                        lineTo(cx + 5.5f * u, cy - 5.5f * u)
+                        lineTo(cx + 7.5f * u, cy - 3.5f * u)
+                        lineTo(cx - 4f * u, cy + 8f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                    canvas.drawCircle(cx - 6.5f * u, cy + 6.5f * u, 2.6f * u, fillPaint)
+                }
+                "search" -> {
+                    canvas.drawCircle(cx - 1.8f * u, cy - 1.8f * u, 6.0f * u, strokePaint)
+                    canvas.drawLine(cx + 2.6f * u, cy + 2.6f * u, cx + 7.8f * u, cy + 7.8f * u, strokePaint)
+                }
+                "widget" -> {
+                    canvas.drawRoundRect(RectF(cx - 8.5f * u, cy - 8.5f * u, cx - 1f * u, cy + 0.5f * u), 2f * u, 2f * u, fillPaint)
+                    canvas.drawRoundRect(RectF(cx + 1.5f * u, cy - 8.5f * u, cx + 8.5f * u, cy + 0.5f * u), 2f * u, 2f * u, strokePaint)
+                    canvas.drawRoundRect(RectF(cx - 8.5f * u, cy + 2.8f * u, cx + 8.5f * u, cy + 8.5f * u), 2f * u, 2f * u, fillPaint)
+                }
+                "sparkle" -> {
+                    val p = Path().apply {
+                        moveTo(cx, cy - 8.5f * u)
+                        lineTo(cx + 2.3f * u, cy - 2.3f * u)
+                        lineTo(cx + 8.5f * u, cy)
+                        lineTo(cx + 2.3f * u, cy + 2.3f * u)
+                        lineTo(cx, cy + 8.5f * u)
+                        lineTo(cx - 2.3f * u, cy + 2.3f * u)
+                        lineTo(cx - 8.5f * u, cy)
+                        lineTo(cx - 2.3f * u, cy - 2.3f * u)
+                        close()
+                    }
+                    canvas.drawPath(p, fillPaint)
+                }
+                "reset" -> {
+                    val r = RectF(cx - 7.2f * u, cy - 7.2f * u, cx + 7.2f * u, cy + 7.2f * u)
+                    canvas.drawArc(r, -40f, 280f, false, strokePaint)
+                    val ax = cx + 5.2f * u
+                    val ay = cy - 5.2f * u
+                    val arrow = Path().apply {
+                        moveTo(ax + 3f * u, ay - 2f * u)
+                        lineTo(ax - 2f * u, ay + 1f * u)
+                        lineTo(ax + 3f * u, ay + 3f * u)
+                        close()
+                    }
+                    canvas.drawPath(arrow, fillPaint)
                 }
             }
-            content.addView(card)
         }
+
+        override fun setAlpha(alpha: Int) {
+            strokePaint.alpha = alpha
+            fillPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            strokePaint.colorFilter = colorFilter
+            fillPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     // =====================================================================
@@ -372,7 +634,7 @@ class SettingsAndWallpaperOverlay(
     // =====================================================================
 
     fun showWallpaperCarousel() {
-        val root = attachGlassOverlay("#EB121316")
+        val root = attachOverlay("#FF121316")
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, px(22), 0, px(24))
@@ -412,10 +674,9 @@ class SettingsAndWallpaperOverlay(
             setTextColor(Color.parseColor("#8CFFFFFF"))
             textSize = 12f
         })
-        val sysBtn = TextView(activity).apply {
-            text = "🖼"
-            textSize = 16f
-            gravity = Gravity.CENTER
+        val sysBtn = ImageView(activity).apply {
+            setImageDrawable(IosGlyphDrawable("wallpaper", Color.WHITE))
+            setPadding(px(9), px(9), px(9), px(9))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#24262C"))
@@ -600,10 +861,7 @@ class SettingsAndWallpaperOverlay(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     )
                 }
-                bottomIcons.addView(TextView(activity).apply {
-                    text = "🔦"
-                    textSize = 14f
-                    gravity = Gravity.CENTER
+                bottomIcons.addView(View(activity).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(Color.parseColor("#4D000000"))
@@ -613,10 +871,7 @@ class SettingsAndWallpaperOverlay(
                 bottomIcons.addView(View(activity).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
-                bottomIcons.addView(TextView(activity).apply {
-                    text = "📷"
-                    textSize = 14f
-                    gravity = Gravity.CENTER
+                bottomIcons.addView(View(activity).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(Color.parseColor("#4D000000"))
