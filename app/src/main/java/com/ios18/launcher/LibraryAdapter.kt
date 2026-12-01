@@ -4,10 +4,12 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -15,26 +17,20 @@ import androidx.cardview.widget.CardView
 import androidx.recyclerview.widget.RecyclerView
 
 sealed class LibItem {
-    data class Header(val title: String) : LibItem()
+    data class FolderCard(val title: String, val apps: List<AppModel>) : LibItem()
     data class Entry(val app: AppModel) : LibItem()
 }
 
 class LibraryAdapter(
     private val prefs: LauncherPrefs,
     private val onAppClick: (AppModel) -> Unit,
-    private val onAppLongClick: (AppModel, View) -> Unit
+    private val onAppLongClick: (AppModel, View) -> Unit,
+    private val onFolderOpen: (String, List<AppModel>) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<LibItem> = emptyList()
-    private var asRows = false
 
-    class HeaderHolder(val title: TextView) : RecyclerView.ViewHolder(title)
-
-    class RowHolder(
-        val root: LinearLayout,
-        val icon: ImageView,
-        val label: TextView
-    ) : RecyclerView.ViewHolder(root)
+    class FolderHolder(val root: LinearLayout) : RecyclerView.ViewHolder(root)
 
     class GridHolder(view: View) : RecyclerView.ViewHolder(view) {
         val cardIcon: CardView = view.findViewById(R.id.cardIcon)
@@ -43,90 +39,188 @@ class LibraryAdapter(
         val btnRemove: View? = view.findViewById(R.id.btnRemove)
     }
 
-    fun submit(newItems: List<LibItem>, rows: Boolean) {
+    fun submit(newItems: List<LibItem>) {
         items = newItems
-        asRows = rows
         notifyDataSetChanged()
     }
 
-    fun isFullWidth(position: Int): Boolean =
-        items.getOrNull(position) is LibItem.Header
-
     override fun getItemCount(): Int = items.size
 
-    override fun getItemViewType(position: Int): Int = when {
-        items[position] is LibItem.Header -> TYPE_HEADER
-        asRows -> TYPE_ROW
-        else -> TYPE_GRID
+    override fun getItemViewType(position: Int): Int = when (items[position]) {
+        is LibItem.FolderCard -> TYPE_FOLDER
+        is LibItem.Entry -> TYPE_GRID
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
-        val dp = ctx.resources.displayMetrics.density
-        return when (viewType) {
-            TYPE_HEADER -> {
-                val tv = TextView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                    setPadding((16 * dp).toInt(), (16 * dp).toInt(), (16 * dp).toInt(), (6 * dp).toInt())
-                    setTextColor(Color.WHITE)
-                    textSize = 18f
-                    typeface = Typeface.DEFAULT_BOLD
-                }
-                HeaderHolder(tv)
+        if (viewType == TYPE_FOLDER) {
+            val col = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
-            TYPE_ROW -> {
-                val root = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        (60 * dp).toInt()
-                    )
-                    setPadding((16 * dp).toInt(), 0, (16 * dp).toInt(), 0)
-                }
-                val icon = ImageView(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt())
-                }
-                val label = TextView(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                    ).also { it.marginStart = (14 * dp).toInt() }
-                    setTextColor(Color.WHITE)
-                    textSize = 16f
-                }
-                root.addView(icon)
-                root.addView(label)
-                RowHolder(root, icon, label)
-            }
-            else -> {
-                val v = LayoutInflater.from(ctx).inflate(R.layout.item_app, parent, false)
-                GridHolder(v)
-            }
+            return FolderHolder(col)
         }
+        val v = LayoutInflater.from(ctx).inflate(R.layout.item_app, parent, false)
+        return GridHolder(v)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
-            is LibItem.Header -> (holder as HeaderHolder).title.text = item.title
-            is LibItem.Entry -> {
-                val app = item.app
-                when (holder) {
-                    is RowHolder -> bindRow(holder, app)
-                    is GridHolder -> bindGrid(holder, app)
-                }
-            }
+            is LibItem.FolderCard -> bindFolder(holder as FolderHolder, item)
+            is LibItem.Entry -> bindGrid(holder as GridHolder, item.app)
         }
     }
 
-    private fun bindRow(holder: RowHolder, app: AppModel) {
-        holder.icon.setImageDrawable(app.icon)
-        holder.label.text = app.label
-        applyIconFilter(holder.icon)
-        holder.root.setOnClickListener { onAppClick(app) }
-        holder.root.setOnLongClickListener { onAppLongClick(app, it); true }
+    private fun bindFolder(holder: FolderHolder, folder: LibItem.FolderCard) {
+        val ctx = holder.root.context
+        val dp = ctx.resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+
+        holder.root.removeAllViews()
+        holder.root.setPadding(px(6), px(6), px(6), px(12))
+
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#3DFFFFFF"))
+                setStroke(px(1).coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
+                cornerRadius = 26f * dp
+            }
+            setPadding(px(12), px(12), px(12), px(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener { onFolderOpen(folder.title, folder.apps) }
+        }
+
+        val apps = folder.apps
+        val useMiniGrid = apps.size > 4
+
+        val topRow = createFolderRow(ctx, px(8))
+        topRow.addView(createSlot(ctx, apps.getOrNull(0), dp, px(54), px(14)))
+        topRow.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(8), 1) })
+        topRow.addView(createSlot(ctx, apps.getOrNull(1), dp, px(54), px(14)))
+
+        val bottomRow = createFolderRow(ctx, 0)
+        bottomRow.addView(createSlot(ctx, apps.getOrNull(2), dp, px(54), px(14)))
+        bottomRow.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(8), 1) })
+        if (useMiniGrid) {
+            bottomRow.addView(createMiniCluster(ctx, apps.drop(3).take(4), folder, dp))
+        } else {
+            bottomRow.addView(createSlot(ctx, apps.getOrNull(3), dp, px(54), px(14)))
+        }
+
+        box.addView(topRow)
+        box.addView(bottomRow)
+
+        val title = TextView(ctx).apply {
+            text = folder.title
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(px(4), px(6), px(4), 0)
+        }
+
+        holder.root.addView(box)
+        holder.root.addView(title)
+    }
+
+    private fun createFolderRow(ctx: android.content.Context, bottomMarginPx: Int): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).also { it.bottomMargin = bottomMarginPx }
+        }
+
+    private fun createSlot(
+        ctx: android.content.Context,
+        app: AppModel?,
+        dp: Float,
+        sizePx: Int,
+        radiusPx: Int
+    ): View {
+        if (app == null) {
+            return View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
+            }
+        }
+        val card = CardView(ctx).apply {
+            radius = radiusPx.toFloat()
+            cardElevation = 0f
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
+        }
+        val img = ImageView(ctx).apply {
+            setImageDrawable(app.icon)
+            setPadding((5 * dp).toInt(), (5 * dp).toInt(), (5 * dp).toInt(), (5 * dp).toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        applyCardTheme(card, img)
+        card.addView(img)
+        card.setOnClickListener { onAppClick(app) }
+        card.setOnLongClickListener {
+            onAppLongClick(app, card)
+            true
+        }
+        return card
+    }
+
+    private fun createMiniCluster(
+        ctx: android.content.Context,
+        miniApps: List<AppModel>,
+        folder: LibItem.FolderCard,
+        dp: Float
+    ): View {
+        fun px(v: Int) = (v * dp).toInt()
+        val cluster = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(px(54), px(54))
+            setOnClickListener { onFolderOpen(folder.title, folder.apps) }
+        }
+        val r1 = createFolderRow(ctx, px(4))
+        r1.addView(createMiniIcon(ctx, miniApps.getOrNull(0), dp))
+        r1.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(4), 1) })
+        r1.addView(createMiniIcon(ctx, miniApps.getOrNull(1), dp))
+
+        val r2 = createFolderRow(ctx, 0)
+        r2.addView(createMiniIcon(ctx, miniApps.getOrNull(2), dp))
+        r2.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(4), 1) })
+        r2.addView(createMiniIcon(ctx, miniApps.getOrNull(3), dp))
+
+        cluster.addView(r1)
+        cluster.addView(r2)
+        return cluster
+    }
+
+    private fun createMiniIcon(ctx: android.content.Context, app: AppModel?, dp: Float): View {
+        val size = (23 * dp).toInt()
+        if (app == null) {
+            return View(ctx).apply { layoutParams = LinearLayout.LayoutParams(size, size) }
+        }
+        val card = CardView(ctx).apply {
+            radius = 6f * dp
+            cardElevation = 0f
+            layoutParams = LinearLayout.LayoutParams(size, size)
+        }
+        val img = ImageView(ctx).apply {
+            setImageDrawable(app.icon)
+            setPadding((2 * dp).toInt(), (2 * dp).toInt(), (2 * dp).toInt(), (2 * dp).toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        applyCardTheme(card, img)
+        card.addView(img)
+        return card
     }
 
     private fun bindGrid(holder: GridHolder, app: AppModel) {
@@ -138,35 +232,41 @@ class LibraryAdapter(
         val iconSizePx = ((if (prefs.isLargeIcons) 66 else 56) * density).toInt()
         holder.cardIcon.layoutParams.width = iconSizePx
         holder.cardIcon.layoutParams.height = iconSizePx
+        holder.cardIcon.requestLayout()
         holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
         holder.txtLabel.visibility = if (prefs.isLargeIcons) View.GONE else View.VISIBLE
 
-        when (prefs.iconThemeMode) {
-            0 -> holder.cardIcon.setCardBackgroundColor(Color.WHITE)
-            1 -> holder.cardIcon.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
-            2 -> holder.cardIcon.setCardBackgroundColor(Color.parseColor("#141416"))
-        }
-        applyIconFilter(holder.imgIcon)
-
+        applyCardTheme(holder.cardIcon, holder.imgIcon)
         holder.itemView.setOnClickListener { onAppClick(app) }
-        holder.itemView.setOnLongClickListener { onAppLongClick(app, it); true }
+        holder.itemView.setOnLongClickListener {
+            onAppLongClick(app, holder.cardIcon)
+            true
+        }
     }
 
-    private fun applyIconFilter(img: ImageView) {
+    private fun applyCardTheme(card: CardView, img: ImageView) {
         when (prefs.iconThemeMode) {
-            0 -> img.clearColorFilter()
-            1 -> img.colorFilter = PorterDuffColorFilter(
-                Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY
-            )
-            2 -> img.colorFilter = PorterDuffColorFilter(
-                prefs.tintColor, PorterDuff.Mode.SRC_ATOP
-            )
+            0 -> {
+                card.setCardBackgroundColor(Color.WHITE)
+                img.clearColorFilter()
+            }
+            1 -> {
+                card.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
+                img.colorFilter = PorterDuffColorFilter(
+                    Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY
+                )
+            }
+            2 -> {
+                card.setCardBackgroundColor(Color.parseColor("#141416"))
+                img.colorFilter = PorterDuffColorFilter(
+                    prefs.tintColor, PorterDuff.Mode.SRC_ATOP
+                )
+            }
         }
     }
 
     companion object {
-        private const val TYPE_HEADER = 0
-        private const val TYPE_ROW = 1
-        private const val TYPE_GRID = 2
+        private const val TYPE_FOLDER = 0
+        private const val TYPE_GRID = 1
     }
 }
