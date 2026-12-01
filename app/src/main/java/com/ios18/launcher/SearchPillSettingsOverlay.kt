@@ -8,8 +8,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,7 +30,9 @@ class SearchPillSettingsOverlay(
     private val onApplied: () -> Unit
 ) {
     private val dp = activity.resources.displayMetrics.density
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
     private var activeView: View? = null
+    private var activePage: View? = null
 
     val isShowing: Boolean get() = activeView != null
 
@@ -49,13 +55,56 @@ class SearchPillSettingsOverlay(
             if (strokeHex != null) setStroke(px(1).coerceAtLeast(1), Color.parseColor(strokeHex))
         }
 
+    private fun attachBounce(target: View, pressedScale: Float = 0.94f) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(90)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(230)
+                        .setInterpolator(OvershootInterpolator(1.35f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
     fun dismiss() {
         val v = activeView ?: return
+        val p = activePage
         activeView = null
+        activePage = null
         applyBlur(false)
-        v.animate().alpha(0f).setDuration(150).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+
+        p?.animate()?.cancel()
+        p?.animate()
+            ?.translationY(activity.resources.displayMetrics.heightPixels * 0.14f)
+            ?.alpha(0f)
+            ?.setDuration(220)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
     }
 
     fun show() {
@@ -97,6 +146,8 @@ class SearchPillSettingsOverlay(
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
             setOnClickListener { dismiss() }
         }
+        attachBounce(backBtn, 0.90f)
+
         val title = TextView(activity).apply {
             text = "Search Pill"
             setTextColor(Color.WHITE)
@@ -116,6 +167,8 @@ class SearchPillSettingsOverlay(
             }
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
         }
+        attachBounce(resetBtn, 0.90f)
+
         topBar.addView(backBtn)
         topBar.addView(title)
         topBar.addView(resetBtn)
@@ -151,6 +204,18 @@ class SearchPillSettingsOverlay(
         previewBox.addView(previewBottom)
         page.addView(previewBox)
 
+        fun bouncePreview() {
+            previewBox.animate().cancel()
+            previewBox.scaleX = 0.965f
+            previewBox.scaleY = 0.965f
+            previewBox.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(OvershootInterpolator(1.35f))
+                .start()
+        }
+
         fun renderPreview() {
             previewBottom.removeAllViews()
             val scale = 0.65f
@@ -167,7 +232,7 @@ class SearchPillSettingsOverlay(
                 ).apply { bottomMargin = offsetPx }
             }
             pillRow.addView(TextView(activity).apply {
-                text = "🔍 Cari"
+                text = "Cari"
                 textSize = 10f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
@@ -262,7 +327,7 @@ class SearchPillSettingsOverlay(
             }
             listOf("Kecil", "Sedang", "Besar").forEachIndexed { idx, label ->
                 val active = draftSize == idx
-                presetWrap.addView(TextView(activity).apply {
+                val segBtn = TextView(activity).apply {
                     text = label
                     setTextColor(if (active) Color.WHITE else Color.parseColor("#99FFFFFF"))
                     textSize = 14f
@@ -279,9 +344,12 @@ class SearchPillSettingsOverlay(
                             else -> { draftWidthScale = 100; draftHeightDp = 28 }
                         }
                         renderPreview()
+                        bouncePreview()
                         buildControls()
                     }
-                })
+                }
+                attachBounce(segBtn, 0.94f)
+                presetWrap.addView(segBtn)
             }
             card.addView(presetWrap)
 
@@ -300,7 +368,7 @@ class SearchPillSettingsOverlay(
 
             controls.addView(card)
 
-            controls.addView(TextView(activity).apply {
+            val applyBtn = TextView(activity).apply {
                 text = "Apply"
                 setTextColor(Color.WHITE)
                 textSize = 15f
@@ -319,9 +387,11 @@ class SearchPillSettingsOverlay(
                     dismiss()
                     onApplied()
                 }
-            })
+            }
+            attachBounce(applyBtn, 0.96f)
+            controls.addView(applyBtn)
 
-            controls.addView(TextView(activity).apply {
+            val cancelBtn = TextView(activity).apply {
                 text = "Batal"
                 setTextColor(Color.parseColor("#FF0A84FF"))
                 textSize = 15f
@@ -329,7 +399,9 @@ class SearchPillSettingsOverlay(
                 gravity = Gravity.CENTER
                 setPadding(0, px(8), 0, px(8))
                 setOnClickListener { dismiss() }
-            })
+            }
+            attachBounce(cancelBtn, 0.94f)
+            controls.addView(cancelBtn)
         }
 
         resetBtn.setOnClickListener {
@@ -338,6 +410,7 @@ class SearchPillSettingsOverlay(
             draftHeightDp = 28
             draftWidthScale = 100
             renderPreview()
+            bouncePreview()
             buildControls()
         }
 
@@ -353,7 +426,23 @@ class SearchPillSettingsOverlay(
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
         activeView = root
-        root.animate().alpha(1f).setDuration(180).start()
+        activePage = page
+
+        val travel = activity.resources.displayMetrics.heightPixels * 0.16f
+        page.translationY = travel
+        page.alpha = 0f
+
+        root.animate()
+            .alpha(1f)
+            .setDuration(240)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        page.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(320)
+            .setInterpolator(iosSpring)
+            .start()
     }
 
     private fun sliderRow(
