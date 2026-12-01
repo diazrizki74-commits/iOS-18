@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -47,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spotlight: SpotlightOverlay
     private lateinit var editSheets: HomeEditSheets
     private lateinit var settingsOverlay: SettingsAndWallpaperOverlay
+    private lateinit var contextMenu: ContextMenuOverlay
 
     private lateinit var topEditBar: View
     private lateinit var btnCancel: TextView
@@ -57,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private val allApps = mutableListOf<AppModel>()
     private val dockApps = mutableListOf<AppModel>()
     private val recentAppsHistory = mutableListOf<AppModel>()
+    private var currentHomePages: List<List<AppModel>> = emptyList()
     private var editMode = false
     private var pendingReload = false
 
@@ -76,18 +80,21 @@ class MainActivity : AppCompatActivity() {
     private var libQuery = ""
     private var libSearch: EditText? = null
     private var libCancel: View? = null
-    private var libToggle: TextView? = null
+    private var libToggle: View? = null
+    private var libRecycler: RecyclerView? = null
+    private var folderOverlay: View? = null
 
     private val libraryAdapter: LibraryAdapter by lazy {
         LibraryAdapter(
             prefs = prefs,
             onAppClick = { app -> launchApp(app) },
-            onAppLongClick = { app, v -> showAppMenu(app, v, false) }
+            onAppLongClick = { app, anchor -> contextMenu.showLibraryMenu(app, anchor) },
+            onFolderOpen = { title, apps -> showLibraryFolderPopup(title, apps) }
         )
     }
 
     private val categoryOrder = listOf(
-        "Sosial", "Hiburan & Kreativitas", "Game", "Produktivitas", "Utilitas", "Lainnya"
+        "Communication", "Social", "Media", "Tools", "Productivity", "Games", "Other"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +114,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    contextMenu.isShowing -> contextMenu.dismiss()
+                    folderOverlay != null -> closeLibraryFolderPopup()
                     settingsOverlay.isShowing -> settingsOverlay.dismiss()
                     editSheets.isShowing -> editSheets.dismiss()
                     spotlight.isShowing -> spotlight.hide()
@@ -138,6 +147,7 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         hideSystemBarsKeepCustomStatusBar()
         pagerAdapter.refresh()
+        refreshLibrary()
     }
 
     private fun isLandscape(): Boolean =
@@ -173,7 +183,9 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (::spotlight.isInitialized && !spotlight.isShowing && !editMode &&
             (!::editSheets.isInitialized || !editSheets.isShowing) &&
-            (!::settingsOverlay.isInitialized || !settingsOverlay.isShowing)
+            (!::settingsOverlay.isInitialized || !settingsOverlay.isShowing) &&
+            (!::contextMenu.isInitialized || !contextMenu.isShowing) &&
+            folderOverlay == null
         ) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -302,6 +314,22 @@ class MainActivity : AppCompatActivity() {
         btnDone = findViewById(R.id.btnDone)
         editDockBar = findViewById(R.id.editDockBar)
 
+        contextMenu = ContextMenuOverlay(
+            activity = this,
+            prefs = prefs,
+            blurTargets = listOf(homePager, dockArea),
+            onEditHomeScreen = { setEditMode(true) },
+            onAppInfo = { app -> openAppInfo(app) },
+            onToggleDock = { app -> toggleAppInDock(app) },
+            onSetIconSize = { app, sizeType ->
+                prefs.setIconSizeType(app.packageName, sizeType)
+                rebuildHome()
+            },
+            onRemoveFromHome = { app -> hideFromHome(app) },
+            onDeleteApp = { app -> uninstallApp(app) },
+            onAddToHome = { app -> addAppToHome(app) }
+        )
+
         editSheets = HomeEditSheets(
             activity = this,
             prefs = prefs,
@@ -366,10 +394,15 @@ class MainActivity : AppCompatActivity() {
             prefs = prefs,
             spanCount = { if (isLandscape()) 6 else prefs.gridColumns },
             onAppClick = { app -> if (!editMode) launchApp(app) },
-            onAppLongClick = { app, v -> if (!editMode) showAppMenu(app, v, true) },
-            onRemoveClick = { app -> hideFromHome(app) },
+            onAppLongClick = { app, anchor ->
+                if (!editMode) contextMenu.showHomeMenu(app, anchor, isInDock = false)
+            },
+            onRemoveClick = { app -> contextMenu.showIosRemoveDialog(app) },
             onBackgroundLongClick = { setEditMode(true) },
             onWidgetAction = { action -> handleWidgetAction(action) },
+            onPageReordered = { pageIndex, reorderedApps ->
+                savePageOrder(pageIndex, reorderedApps)
+            },
             bindLibrary = { view -> bindLibraryPage(view) }
         )
         homePager.adapter = pagerAdapter
@@ -412,7 +445,9 @@ class MainActivity : AppCompatActivity() {
             apps = dockApps,
             prefs = prefs,
             onAppClick = { app, _ -> if (!editMode) launchApp(app) },
-            onAppLongClick = { app, v -> if (!editMode) showAppMenu(app, v, false) },
+            onAppLongClick = { app, anchor ->
+                if (!editMode) contextMenu.showHomeMenu(app, anchor, isInDock = true)
+            },
             showLabels = false
         )
         dockRecycler.layoutManager = GridLayoutManager(this, 4)
@@ -433,6 +468,62 @@ class MainActivity : AppCompatActivity() {
 
         setupSearchPill()
         setupEditChrome()
+    }
+
+    // ---------- Dock & Urutan Home ----------
+
+    private fun toggleAppInDock(app: AppModel) {
+        val existingIdx = dockApps.indexOfFirst { it.packageName == app.packageName }
+        if (existingIdx >= 0) {
+            if (dockApps.size <= 1) {
+                Toast.makeText(this, "Minimal 1 ikon di Dock", Toast.LENGTH_SHORT).show()
+                return
+            }
+            dockApps.removeAt(existingIdx)
+        } else {
+            if (dockApps.size >= 4) {
+                dockApps.removeAt(dockApps.lastIndex)
+            }
+            dockApps.add(app)
+            val hidden = hiddenSet()
+            if (hidden.remove(app.packageName)) {
+                layoutPrefs.edit().putStringSet("hidden", hidden).apply()
+            }
+        }
+        prefs.saveDockPackages(dockApps.map { it.packageName })
+        rebuildHome()
+    }
+
+    private fun addAppToHome(app: AppModel) {
+        val hidden = hiddenSet()
+        hidden.remove(app.packageName)
+        layoutPrefs.edit().putStringSet("hidden", hidden).apply()
+
+        val dockIdx = dockApps.indexOfFirst { it.packageName == app.packageName }
+        if (dockIdx >= 0 && dockApps.size > 1) {
+            dockApps.removeAt(dockIdx)
+            prefs.saveDockPackages(dockApps.map { it.packageName })
+        }
+
+        val order = prefs.loadHomeOrder().toMutableList()
+        if (app.packageName !in order) {
+            order.add(app.packageName)
+            prefs.saveHomeOrder(order)
+        }
+        rebuildHome()
+    }
+
+    private fun savePageOrder(pageIndex: Int, reorderedPageApps: List<AppModel>) {
+        if (pageIndex < 0 || pageIndex >= currentHomePages.size - 1) return
+        val newAllHome = mutableListOf<AppModel>()
+        for (i in 0 until currentHomePages.size - 1) {
+            if (i == pageIndex) newAllHome.addAll(reorderedPageApps)
+            else newAllHome.addAll(currentHomePages[i])
+        }
+        prefs.saveHomeOrder(newAllHome.map { it.packageName })
+        val updatedPages = currentHomePages.toMutableList()
+        updatedPages[pageIndex] = reorderedPageApps
+        currentHomePages = updatedPages
     }
 
     // ---------- Widget actions ----------
@@ -481,29 +572,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- Menu tahan lama ----------
-
-    private fun showAppMenu(app: AppModel, anchor: View, homeActions: Boolean) {
-        val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, "Hapus aplikasi")
-        if (homeActions) {
-            popup.menu.add(0, 2, 1, "Edit layar utama")
-            popup.menu.add(0, 3, 2, "Sembunyikan aplikasi")
-        }
-        popup.menu.add(0, 4, 3, "Info aplikasi")
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> uninstallApp(app)
-                2 -> setEditMode(true)
-                3 -> hideFromHome(app)
-                4 -> openAppInfo(app)
-            }
-            true
-        }
-        popup.show()
-    }
-
     private fun uninstallApp(app: AppModel) {
         try {
             pendingReload = true
@@ -527,27 +595,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- App Library ----------
+    // ---------- App Library (Folder 2x2 iOS + Popup Folder) ----------
 
     private fun bindLibraryPage(root: View) {
         val rv = root.findViewById<RecyclerView>(R.id.libRecycler)
         val search = root.findViewById<EditText>(R.id.libSearch)
         val cancel = root.findViewById<View>(R.id.libCancel)
-        val toggle = root.findViewById<TextView>(R.id.libToggle)
+        val toggle = root.findViewById<View>(R.id.libToggle)
 
+        libRecycler = rv
         libSearch = search
         libCancel = cancel
         libToggle = toggle
-
-        val span = if (isLandscape()) 6 else 4
+        toggle.background = glassCircle("#3DFFFFFF")
 
         if (rv.adapter == null) {
-            val gm = GridLayoutManager(this, span)
-            gm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int): Int =
-                    if (libraryAdapter.isFullWidth(position)) gm.spanCount else 1
-            }
-            rv.layoutManager = gm
+            rv.layoutManager = GridLayoutManager(this, 2)
             rv.adapter = libraryAdapter
 
             search.addTextChangedListener(object : TextWatcher {
@@ -579,21 +642,127 @@ class MainActivity : AppCompatActivity() {
             }
 
             toggle.setOnClickListener {
-                libMode = if (libMode == 0) 1 else 0
-                saveLibPrefs()
-                refreshLibrary()
+                settingsOverlay.showSettings()
             }
-        } else {
-            (rv.layoutManager as? GridLayoutManager)?.spanCount = span
         }
 
         refreshLibrary()
     }
 
     private fun refreshLibrary() {
-        val (items, rows) = libraryItems(libQuery)
-        libraryAdapter.submit(items, rows)
-        libToggle?.text = if (libMode == 0) "☰" else "▦"
+        val rv = libRecycler
+        val q = libQuery.trim().lowercase()
+        if (q.isNotEmpty()) {
+            val cols = if (isLandscape()) 6 else 4
+            (rv?.layoutManager as? GridLayoutManager)?.spanCount = cols
+            val result = allApps.filter { it.label.lowercase().contains(q) }
+            libraryAdapter.submit(result.map { LibItem.Entry(it) })
+            return
+        }
+
+        val cols = if (isLandscape()) 3 else 2
+        (rv?.layoutManager as? GridLayoutManager)?.spanCount = cols
+
+        val out = mutableListOf<LibItem>()
+        if (libShowSuggest) {
+            val suggest = recentAppsHistory.ifEmpty { allApps.take(4) }.take(8)
+            if (suggest.isNotEmpty()) out.add(LibItem.FolderCard("Suggestions", suggest))
+        }
+        if (libShowNew) {
+            val newest = allApps.filter { it.installTime > 0 }
+                .sortedByDescending { it.installTime }
+                .take(8)
+            if (newest.isNotEmpty()) out.add(LibItem.FolderCard("Recently Added", newest))
+        }
+
+        val groups = allApps.groupBy { categoryOf(it) }
+        for (name in categoryOrder) {
+            val list = groups[name] ?: continue
+            if (list.isEmpty()) continue
+            out.add(LibItem.FolderCard(name, list))
+        }
+        libraryAdapter.submit(out)
+    }
+
+    private fun showLibraryFolderPopup(title: String, apps: List<AppModel>) {
+        closeLibraryFolderPopup()
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+
+        val host = findViewById<ViewGroup>(android.R.id.content)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#80000000"))
+            alpha = 0f
+            isClickable = true
+            setOnClickListener { closeLibraryFolderPopup() }
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassPill("#CC262E3D", 28f, "#4DFFFFFF")
+            setPadding(px(16), px(18), px(16), px(18))
+            isClickable = true
+        }
+        panel.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, px(12))
+        })
+
+        val rv = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, if (isLandscape()) 6 else 4)
+            adapter = AppAdapter(
+                apps = apps,
+                prefs = prefs,
+                onAppClick = { app, _ ->
+                    closeLibraryFolderPopup()
+                    launchApp(app)
+                },
+                onAppLongClick = { app, anchor ->
+                    closeLibraryFolderPopup()
+                    contextMenu.showLibraryMenu(app, anchor)
+                },
+                showLabels = true
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                px(360)
+            )
+        }
+        panel.addView(rv)
+
+        overlay.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER
+                marginStart = px(18)
+                marginEnd = px(18)
+            }
+        )
+
+        host.addView(
+            overlay,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        folderOverlay = overlay
+        overlay.animate().alpha(1f).setDuration(170).start()
+    }
+
+    private fun closeLibraryFolderPopup() {
+        val v = folderOverlay ?: return
+        folderOverlay = null
+        v.animate().alpha(0f).setDuration(140).withEndAction {
+            (v.parent as? ViewGroup)?.removeView(v)
+        }.start()
     }
 
     private fun saveLibPrefs() {
@@ -604,78 +773,27 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
-    private fun libraryItems(query: String): Pair<List<LibItem>, Boolean> {
-        val q = query.trim().lowercase()
-        if (q.isNotEmpty()) {
-            val result = allApps.filter { it.label.lowercase().contains(q) }
-            return Pair(result.map { LibItem.Entry(it) }, true)
-        }
-
-        val out = mutableListOf<LibItem>()
-
-        if (libMode == 1) {
-            var lastLetter = ""
-            for (a in allApps) {
-                val first = a.label.trim().take(1).uppercase()
-                val letter = if (first.isNotEmpty() && first[0].isLetter()) first else "#"
-                if (letter != lastLetter) {
-                    out.add(LibItem.Header(letter))
-                    lastLetter = letter
-                }
-                out.add(LibItem.Entry(a))
-            }
-            return Pair(out, true)
-        }
-
-        if (libShowSuggest) {
-            val suggest = recentAppsHistory.take(8)
-            if (suggest.isNotEmpty()) {
-                out.add(LibItem.Header("Saran"))
-                suggest.forEach { out.add(LibItem.Entry(it)) }
-            }
-        }
-
-        if (libShowNew) {
-            val newest = allApps.filter { it.installTime > 0 }
-                .sortedByDescending { it.installTime }
-                .take(8)
-            if (newest.isNotEmpty()) {
-                out.add(LibItem.Header("Baru Ditambahkan"))
-                newest.forEach { out.add(LibItem.Entry(it)) }
-            }
-        }
-
-        val groups = allApps.groupBy { categoryOf(it) }
-        for (name in categoryOrder) {
-            val list = groups[name] ?: continue
-            if (list.isEmpty()) continue
-            out.add(LibItem.Header(name))
-            list.forEach { out.add(LibItem.Entry(it)) }
-        }
-        return Pair(out, false)
-    }
-
     private fun categoryOf(app: AppModel): String {
         when (app.category) {
-            0 -> return "Game"
-            1, 2, 3 -> return "Hiburan & Kreativitas"
-            4, 5 -> return "Sosial"
-            6 -> return "Utilitas"
-            7 -> return "Produktivitas"
+            0 -> return "Games"
+            1, 2, 3 -> return "Media"
+            4, 5 -> return "Communication"
+            6 -> return "Tools"
+            7 -> return "Productivity"
         }
         val p = app.packageName.lowercase()
         fun has(vararg k: String): Boolean = k.any { p.contains(it) }
         return when {
-            has("whatsapp", "telegram", "instagram", "facebook", "discord", "snapchat",
-                "twitter", "tiktok", "musically", "trill", "messenger", "wechat", "naver.line") -> "Sosial"
-            has("garena", "supercell", "activision", "roblox", "moonton", "gameloft", "mojang") -> "Game"
+            has("whatsapp", "telegram", "messenger", "wechat", "naver.line", "discord") -> "Communication"
+            has("instagram", "facebook", "snapchat", "twitter", "tiktok", "musically", "trill", "pinterest") -> "Social"
+            has("garena", "supercell", "activision", "roblox", "moonton", "gameloft", "mojang", "bandai", "naruto") -> "Games"
             has("youtube", "spotify", "netflix", "music", "video", "player", "photos",
-                "gallery", "camera", "capcut", "canva", "alight", "inshot") -> "Hiburan & Kreativitas"
+                "gallery", "camera", "capcut", "canva", "alight", "inshot") -> "Media"
             has("docs", "sheets", "drive", "notes", "office", "calendar", "gmail", "mail",
-                "keep", "claude", "chatgpt") -> "Produktivitas"
+                "keep", "claude", "chatgpt") -> "Productivity"
             has("settings", "dialer", "contacts", "clock", "calculator", "files", "manager",
-                "weather", "browser", "chrome", "dana", "xshare", "archiver", "recorder") -> "Utilitas"
-            else -> "Lainnya"
+                "weather", "browser", "chrome", "dana", "xshare", "archiver", "recorder") -> "Tools"
+            else -> "Other"
         }
     }
 
@@ -707,6 +825,7 @@ class MainActivity : AppCompatActivity() {
     private fun setEditMode(on: Boolean) {
         if (!on && ::editSheets.isInitialized) editSheets.dismiss()
         if (!on && ::settingsOverlay.isInitialized) settingsOverlay.dismiss()
+        if (!on && ::contextMenu.isInitialized) contextMenu.dismiss()
         editMode = on
         pagerAdapter.editMode = on
         pagerAdapter.refresh()
@@ -737,22 +856,27 @@ class MainActivity : AppCompatActivity() {
     private fun rebuildHome() {
         val hidden = hiddenSet()
         val dockPkgs = dockApps.map { it.packageName }.toSet()
-        val homeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
+        val rawHomeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
+
+        val savedOrder = prefs.loadHomeOrder()
+        val orderIdx = savedOrder.withIndex().associate { it.value to it.index }
+        val homeApps = rawHomeApps.sortedWith(compareBy({ orderIdx[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
 
         val hasWidget = prefs.showWeatherWidget || prefs.showBatteryWidget ||
             prefs.showClockWidget || prefs.showCalendarWidget ||
             prefs.showToolsWidget || prefs.showMusicWidget
-        val firstCount = if (hasWidget) prefs.gridColumns * 3 else prefs.gridColumns * 6
+        val firstCount = if (hasWidget) prefs.gridColumns * 3 else prefs.gridColumns * 5
         val pages = mutableListOf<List<AppModel>>()
         if (homeApps.isEmpty()) {
             pages.add(emptyList())
         } else {
             pages.add(homeApps.take(firstCount))
             val rest = homeApps.drop(firstCount)
-            if (rest.isNotEmpty()) pages.addAll(rest.chunked(prefs.gridColumns * 6))
+            if (rest.isNotEmpty()) pages.addAll(rest.chunked(prefs.gridColumns * 5))
         }
         pages.add(emptyList())
 
+        currentHomePages = pages
         pagerAdapter.submit(pages)
         dockAdapter.updateData(dockApps)
         val cur = homePager.currentItem.coerceAtMost(pages.size - 1)
@@ -809,19 +933,29 @@ class MainActivity : AppCompatActivity() {
         }
         allApps.sortBy { it.label.lowercase() }
 
-        val preferred = listOf(
-            "com.google.android.dialer", "com.android.dialer",
-            "com.google.android.apps.messaging", "com.android.chrome",
-            "com.android.camera", "com.google.android.GoogleCamera"
-        )
+        val savedDock = prefs.loadDockPackages()
         dockApps.clear()
-        for (p in preferred) {
-            if (dockApps.size >= 4) break
-            allApps.firstOrNull { it.packageName == p }?.let { dockApps.add(it) }
+        if (savedDock.isNotEmpty()) {
+            for (pkg in savedDock) {
+                if (dockApps.size >= 4) break
+                allApps.firstOrNull { it.packageName == pkg }?.let { dockApps.add(it) }
+            }
         }
-        for (a in allApps) {
-            if (dockApps.size >= 4) break
-            if (dockApps.none { it.packageName == a.packageName }) dockApps.add(a)
+        if (dockApps.isEmpty()) {
+            val preferred = listOf(
+                "com.google.android.dialer", "com.android.dialer",
+                "com.google.android.apps.messaging", "com.android.chrome",
+                "com.android.camera", "com.google.android.GoogleCamera"
+            )
+            for (p in preferred) {
+                if (dockApps.size >= 4) break
+                allApps.firstOrNull { it.packageName == p }?.let { dockApps.add(it) }
+            }
+            for (a in allApps) {
+                if (dockApps.size >= 4) break
+                if (dockApps.none { it.packageName == a.packageName }) dockApps.add(a)
+            }
+            prefs.saveDockPackages(dockApps.map { it.packageName })
         }
 
         rebuildHome()
@@ -850,6 +984,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        closeLibraryFolderPopup()
+        if (::contextMenu.isInitialized) contextMenu.dismiss()
         if (::settingsOverlay.isInitialized) settingsOverlay.dismiss()
         if (::editSheets.isInitialized) editSheets.dismiss()
         if (::spotlight.isInitialized && spotlight.isShowing) spotlight.hide(false)
