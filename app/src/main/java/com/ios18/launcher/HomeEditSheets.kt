@@ -7,8 +7,12 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -30,17 +34,58 @@ class HomeEditSheets(
 ) {
 
     private val dp = activity.resources.displayMetrics.density
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
     private var activeOverlay: View? = null
+    private var activeSheetView: View? = null
+    private var activeFloatingCard: View? = null
 
     val isShowing: Boolean
         get() = activeOverlay != null
 
     fun dismiss() {
         val v = activeOverlay ?: return
+        val sheet = activeSheetView
+        val floating = activeFloatingCard
         activeOverlay = null
-        v.animate().alpha(0f).setDuration(150).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+        activeSheetView = null
+        activeFloatingCard = null
+
+        sheet?.animate()?.cancel()
+        sheet?.animate()
+            ?.translationY(px(280).toFloat())
+            ?.alpha(0f)
+            ?.setDuration(200)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        floating?.animate()?.cancel()
+        floating?.animate()
+            ?.translationY(px(22).toFloat())
+            ?.scaleX(0.90f)
+            ?.scaleY(0.90f)
+            ?.alpha(0f)
+            ?.setDuration(180)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
+    }
+
+    private fun dismissImmediate() {
+        val v = activeOverlay ?: return
+        activeOverlay = null
+        activeSheetView = null
+        activeFloatingCard = null
+        v.animate().cancel()
+        (v.parent as? ViewGroup)?.removeView(v)
     }
 
     private fun px(v: Int): Int = (v * dp).toInt()
@@ -52,12 +97,38 @@ class HomeEditSheets(
             cornerRadius = radiusDp * dp
         }
 
-    private fun attachOverlay(backdropColor: String = "#33000000"): FrameLayout {
-        dismiss()
+    private fun attachBounce(target: View, pressedScale: Float = 0.93f) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(95)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(230)
+                        .setInterpolator(OvershootInterpolator(1.35f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
+    private fun attachOverlay(backdropColor: String = "#33000000", animateFade: Boolean = true): FrameLayout {
+        if (animateFade) dismiss() else dismissImmediate()
         val host = activity.findViewById<ViewGroup>(android.R.id.content)
         val overlay = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor(backdropColor))
-            alpha = 0f
+            alpha = if (animateFade) 0f else 1f
             isClickable = true
             setOnClickListener { dismiss() }
         }
@@ -69,7 +140,13 @@ class HomeEditSheets(
             )
         )
         activeOverlay = overlay
-        overlay.animate().alpha(1f).setDuration(170).start()
+        if (animateFade) {
+            overlay.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
         return overlay
     }
 
@@ -113,9 +190,20 @@ class HomeEditSheets(
             bottomMargin = px(112)
         }
         overlay.addView(card, lp)
+        activeFloatingCard = card
 
-        card.translationY = px(18).toFloat()
-        card.animate().translationY(0f).setDuration(180).start()
+        card.translationY = px(28).toFloat()
+        card.scaleX = 0.88f
+        card.scaleY = 0.88f
+        card.alpha = 0f
+        card.animate()
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(290)
+            .setInterpolator(OvershootInterpolator(1.22f))
+            .start()
     }
 
     private fun homePopupItem(label: String, iconRes: Int, onClick: () -> Unit): LinearLayout {
@@ -152,14 +240,20 @@ class HomeEditSheets(
         }
         col.addView(badge)
         col.addView(tv)
+        attachBounce(col, 0.90f)
         return col
     }
 
     // ---------- Submenu: Icon look ----------
 
-    private fun showIconLookSubmenu() {
-        val overlay = attachOverlay("#59000000")
-        val sheet = createBottomSheetContainer(overlay, "Icon Look", "Pilih gaya ikon iOS 18 di Home")
+    private fun showIconLookSubmenu(animateEntrance: Boolean = true) {
+        val overlay = attachOverlay("#59000000", animateEntrance)
+        val sheet = createBottomSheetContainer(
+            overlay,
+            "Icon Look",
+            "Pilih gaya ikon iOS 18 di Home",
+            animateEntrance
+        )
 
         val modes = listOf("Light", "Dark", "Tinted")
         val modeRow = LinearLayout(activity).apply {
@@ -182,9 +276,10 @@ class HomeEditSheets(
                 setOnClickListener {
                     prefs.iconThemeMode = idx
                     onRefreshAppearance()
-                    showIconLookSubmenu()
+                    showIconLookSubmenu(false)
                 }
             }
+            attachBounce(btn, 0.94f)
             modeRow.addView(btn)
         }
         sheet.addView(modeRow)
@@ -212,9 +307,10 @@ class HomeEditSheets(
                     setOnClickListener {
                         prefs.tintColor = c
                         onRefreshAppearance()
-                        showIconLookSubmenu()
+                        showIconLookSubmenu(false)
                     }
                 }
+                attachBounce(dot, 0.88f)
                 colorRow.addView(dot)
             }
             sheet.addView(colorRow)
@@ -227,7 +323,7 @@ class HomeEditSheets(
                 onClick = {
                     prefs.isLargeIcons = !prefs.isLargeIcons
                     onRefreshAppearance()
-                    showIconLookSubmenu()
+                    showIconLookSubmenu(false)
                 }
             )
         )
@@ -276,6 +372,7 @@ class HomeEditSheets(
                         renderApps((searchBox.tag as? EditText)?.text?.toString() ?: "")
                     }
                 }
+                attachBounce(row, 0.97f)
 
                 val card = CardView(activity).apply {
                     radius = 10f * dp
@@ -399,10 +496,10 @@ class HomeEditSheets(
             WidgetItem("weather", "Weather", "1 widget • Cuaca & lokasi", "#0A84FF", "☀", { prefs.showWeatherWidget }) {
                 prefs.showWeatherWidget = !prefs.showWeatherWidget
             },
-            WidgetItem("clock", "Clock", "1 widget • Jam digital iOS", "#2C2C2E", "🕒", { prefs.showClockWidget }) {
+            WidgetItem("clock", "Clock", "1 widget • Jam digital iOS", "#2C2C2E", "◷", { prefs.showClockWidget }) {
                 prefs.showClockWidget = !prefs.showClockWidget
             },
-            WidgetItem("calendar", "Calendar", "1 widget • Tanggal & hari ini", "#FF3B30", "📅", { prefs.showCalendarWidget }) {
+            WidgetItem("calendar", "Calendar", "1 widget • Tanggal & hari ini", "#FF3B30", "▤", { prefs.showCalendarWidget }) {
                 prefs.showCalendarWidget = !prefs.showCalendarWidget
             },
             WidgetItem("music", "Music", "1 widget • Now Playing bar", "#FF2D55", "♫", { prefs.showMusicWidget }) {
@@ -441,6 +538,7 @@ class HomeEditSheets(
                         renderList((searchWrap.tag as? EditText)?.text?.toString() ?: "")
                     }
                 }
+                attachBounce(row, 0.97f)
 
                 val iconBox = TextView(activity).apply {
                     text = w.symbol
@@ -500,14 +598,26 @@ class HomeEditSheets(
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.BOTTOM }
         overlay.addView(sheet, lp)
+        activeSheetView = sheet
 
-        sheet.translationY = px(260).toFloat()
-        sheet.animate().translationY(0f).setDuration(220).start()
+        sheet.translationY = px(320).toFloat()
+        sheet.alpha = 0.35f
+        sheet.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(320)
+            .setInterpolator(iosSpring)
+            .start()
     }
 
     // ---------- Komponen bantu ----------
 
-    private fun createBottomSheetContainer(overlay: FrameLayout, title: String, subtitle: String): LinearLayout {
+    private fun createBottomSheetContainer(
+        overlay: FrameLayout,
+        title: String,
+        subtitle: String,
+        animateEntrance: Boolean = true
+    ): LinearLayout {
         val sheet = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -548,9 +658,18 @@ class HomeEditSheets(
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.BOTTOM }
         overlay.addView(sheet, lp)
+        activeSheetView = sheet
 
-        sheet.translationY = px(220).toFloat()
-        sheet.animate().translationY(0f).setDuration(200).start()
+        if (animateEntrance) {
+            sheet.translationY = px(280).toFloat()
+            sheet.alpha = 0.4f
+            sheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(300)
+                .setInterpolator(iosSpring)
+                .start()
+        }
         return sheet
     }
 
@@ -598,6 +717,7 @@ class HomeEditSheets(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener { onClick() }
+            attachBounce(this, 0.96f)
             addView(TextView(activity).apply {
                 text = title
                 setTextColor(Color.WHITE)
