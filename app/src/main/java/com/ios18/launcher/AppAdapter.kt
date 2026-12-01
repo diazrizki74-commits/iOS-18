@@ -15,7 +15,7 @@ class AppAdapter(
     private var apps: List<AppModel>,
     private val prefs: LauncherPrefs,
     private val onAppClick: (AppModel) -> Unit,
-    private val onAppLongClick: () -> Unit,
+    private val onAppLongClick: (AppModel) -> Unit = {},
     private val showLabels: Boolean = true
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
@@ -43,26 +43,35 @@ class AppAdapter(
         holder.txtLabel.visibility =
             if (prefs.isLargeIcons || !showLabels) View.GONE else View.VISIBLE
 
-        when (prefs.iconThemeMode) {
-            0 -> {
-                holder.cardIcon.setCardBackgroundColor(Color.WHITE)
-                holder.imgIcon.clearColorFilter()
-            }
-            1 -> {
-                holder.cardIcon.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
-                holder.imgIcon.colorFilter =
-                    PorterDuffColorFilter(Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY)
-            }
-            2 -> {
-                holder.cardIcon.setCardBackgroundColor(Color.parseColor("#141416"))
-                holder.imgIcon.colorFilter =
-                    PorterDuffColorFilter(prefs.tintColor, PorterDuff.Mode.SRC_ATOP)
+        // Folder pakai padding lebih kecil supaya preview 2x2 lebih lega.
+        val padPx = ((if (app.isFolder) 4 else 6) * density).toInt()
+        holder.imgIcon.setPadding(padPx, padPx, padPx, padPx)
+
+        if (app.isFolder) {
+            holder.cardIcon.setCardBackgroundColor(Color.parseColor("#99D1D1D6"))
+            holder.imgIcon.clearColorFilter()
+        } else {
+            when (prefs.iconThemeMode) {
+                0 -> {
+                    holder.cardIcon.setCardBackgroundColor(Color.WHITE)
+                    holder.imgIcon.clearColorFilter()
+                }
+                1 -> {
+                    holder.cardIcon.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
+                    holder.imgIcon.colorFilter =
+                        PorterDuffColorFilter(Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY)
+                }
+                2 -> {
+                    holder.cardIcon.setCardBackgroundColor(Color.parseColor("#141416"))
+                    holder.imgIcon.colorFilter =
+                        PorterDuffColorFilter(prefs.tintColor, PorterDuff.Mode.SRC_ATOP)
+                }
             }
         }
 
         holder.itemView.setOnClickListener { onAppClick(app) }
         holder.itemView.setOnLongClickListener {
-            onAppLongClick()
+            onAppLongClick(app)
             true
         }
     }
