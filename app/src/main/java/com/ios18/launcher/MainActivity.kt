@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchPill: TextView
     private lateinit var btnQuickAdd: TextView
     private lateinit var spotlight: SpotlightOverlay
+    private lateinit var editSheets: HomeEditSheets
 
     private lateinit var topEditBar: View
     private lateinit var btnCancel: TextView
@@ -104,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    editSheets.isShowing -> editSheets.dismiss()
                     spotlight.isShowing -> spotlight.hide()
                     editMode -> setEditMode(false)
                     libQuery.isNotEmpty() -> libSearch?.setText("")
@@ -141,7 +143,9 @@ class MainActivity : AppCompatActivity() {
     // ---------- Swipe turun buka pencarian ----------
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (::spotlight.isInitialized && !spotlight.isShowing && !editMode) {
+        if (::spotlight.isInitialized && !spotlight.isShowing && !editMode &&
+            (!::editSheets.isInitialized || !editSheets.isShowing)
+        ) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchStartX = ev.x
@@ -227,15 +231,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.editBtnWallpaper).setOnClickListener {
+            editSheets.dismiss()
             startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
         }
         findViewById<View>(R.id.editBtnHome).setOnClickListener {
-            showQuickHomeDialog()
+            editSheets.showHomeFloatingMenu()
         }
         findViewById<View>(R.id.editBtnWidget).setOnClickListener {
-            showQuickWidgetDialog()
+            editSheets.showWidgetBottomSheet()
         }
         findViewById<View>(R.id.editBtnSettings).setOnClickListener {
+            editSheets.dismiss()
             showCustomizationDialog()
         }
     }
@@ -264,6 +270,25 @@ class MainActivity : AppCompatActivity() {
         btnEye = findViewById(R.id.btnEye)
         btnDone = findViewById(R.id.btnDone)
         editDockBar = findViewById(R.id.editDockBar)
+
+        editSheets = HomeEditSheets(
+            activity = this,
+            prefs = prefs,
+            allApps = { allApps },
+            hiddenPackages = { hiddenSet() },
+            onToggleAppHidden = { pkg, hide ->
+                val set = hiddenSet()
+                if (hide) set.add(pkg) else set.remove(pkg)
+                layoutPrefs.edit().putStringSet("hidden", set).apply()
+                rebuildHome()
+            },
+            onRebuildHome = { rebuildHome() },
+            onRefreshAppearance = {
+                pagerAdapter.refresh()
+                dockAdapter.notifyDataSetChanged()
+                refreshLibrary()
+            }
+        )
 
         pagerAdapter = HomePagerAdapter(
             pages = listOf(emptyList()),
@@ -352,6 +377,9 @@ class MainActivity : AppCompatActivity() {
                 when (key) {
                     "weather" -> prefs.showWeatherWidget = false
                     "battery" -> prefs.showBatteryWidget = false
+                    "clock" -> prefs.showClockWidget = false
+                    "calendar" -> prefs.showCalendarWidget = false
+                    "tools" -> prefs.showToolsWidget = false
                     "music" -> prefs.showMusicWidget = false
                 }
                 rebuildHome()
@@ -361,6 +389,9 @@ class MainActivity : AppCompatActivity() {
                 when (key) {
                     "weather" -> prefs.weatherStyle = (prefs.weatherStyle + delta) % 3
                     "battery" -> prefs.batteryStyle = (prefs.batteryStyle + delta) % 3
+                    "clock" -> prefs.clockStyle = (prefs.clockStyle + delta) % 3
+                    "calendar" -> prefs.calendarStyle = (prefs.calendarStyle + delta) % 3
+                    "tools" -> prefs.toolsStyle = (prefs.toolsStyle + delta) % 3
                     "music" -> prefs.musicStyle = (prefs.musicStyle + delta) % 3
                 }
                 pagerAdapter.refresh()
@@ -369,52 +400,14 @@ class MainActivity : AppCompatActivity() {
                 val msg = when (key) {
                     "weather" -> "Widget Weather aktif"
                     "battery" -> "Status baterai perangkat real-time"
+                    "clock" -> "Widget Jam aktif"
+                    "calendar" -> "Widget Kalender aktif"
+                    "tools" -> "Widget Info RAM aktif"
                     else -> "Tidak ada pemutar musik bawaan ditemukan"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    private fun showQuickHomeDialog() {
-        val opts = arrayOf(
-            "Grid: 4 Kolom",
-            "Grid: 5 Kolom",
-            "Tampilkan / Sembunyikan Label Ikon",
-            "Tampilkan lagi semua app yang disembunyikan"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Pengaturan Home")
-            .setItems(opts) { _, which ->
-                when (which) {
-                    0 -> prefs.gridColumns = 4
-                    1 -> prefs.gridColumns = 5
-                    2 -> prefs.hideLabels = !prefs.hideLabels
-                    3 -> layoutPrefs.edit().remove("hidden").apply()
-                }
-                rebuildHome()
-            }
-            .show()
-    }
-
-    private fun showQuickWidgetDialog() {
-        val names = arrayOf("Weather", "Battery (%)", "Now Playing")
-        val checked = booleanArrayOf(
-            prefs.showWeatherWidget,
-            prefs.showBatteryWidget,
-            prefs.showMusicWidget
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Pilih Widget Home")
-            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-                when (which) {
-                    0 -> prefs.showWeatherWidget = isChecked
-                    1 -> prefs.showBatteryWidget = isChecked
-                    2 -> prefs.showMusicWidget = isChecked
-                }
-            }
-            .setPositiveButton("Pasang") { _, _ -> rebuildHome() }
-            .show()
     }
 
     // ---------- Menu tahan lama ----------
@@ -641,6 +634,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- Home / edit mode ----------
 
     private fun setEditMode(on: Boolean) {
+        if (!on && ::editSheets.isInitialized) editSheets.dismiss()
         editMode = on
         pagerAdapter.editMode = on
         pagerAdapter.refresh()
@@ -673,7 +667,9 @@ class MainActivity : AppCompatActivity() {
         val dockPkgs = dockApps.map { it.packageName }.toSet()
         val homeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
 
-        val hasWidget = prefs.showWeatherWidget || prefs.showBatteryWidget || prefs.showMusicWidget
+        val hasWidget = prefs.showWeatherWidget || prefs.showBatteryWidget ||
+            prefs.showClockWidget || prefs.showCalendarWidget ||
+            prefs.showToolsWidget || prefs.showMusicWidget
         val firstCount = if (hasWidget) prefs.gridColumns * 3 else prefs.gridColumns * 6
         val pages = mutableListOf<List<AppModel>>()
         if (homeApps.isEmpty()) {
@@ -683,7 +679,7 @@ class MainActivity : AppCompatActivity() {
             val rest = homeApps.drop(firstCount)
             if (rest.isNotEmpty()) pages.addAll(rest.chunked(prefs.gridColumns * 6))
         }
-        pages.add(emptyList()) // halaman terakhir = App Library
+        pages.add(emptyList())
 
         pagerAdapter.submit(pages)
         dockAdapter.updateData(dockApps)
@@ -831,6 +827,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (::editSheets.isInitialized) editSheets.dismiss()
         if (::spotlight.isInitialized && spotlight.isShowing) spotlight.hide(false)
     }
 
