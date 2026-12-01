@@ -9,9 +9,12 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -20,9 +23,11 @@ import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -34,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dockRecycler: RecyclerView
     private lateinit var dockAdapter: AppAdapter
     private lateinit var pageDots: LinearLayout
+    private lateinit var searchPill: TextView
+    private lateinit var spotlight: SpotlightOverlay
     private lateinit var btnDone: TextView
     private lateinit var btnSettings: TextView
 
@@ -42,6 +49,15 @@ class MainActivity : AppCompatActivity() {
     private val recentAppsHistory = mutableListOf<AppModel>()   // dipakai untuk "Saran" di Pustaka
     private var editMode = false
     private var pendingReload = false
+
+    // Gesture swipe turun -> pencarian
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var swipeHandled = false
+
+    // Pil "Cari" <-> titik halaman
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val showPillRunnable = Runnable { setPillMode(true) }
 
     // App Library
     private var libMode = 0              // 0 = Kategori, 1 = Daftar A-Z
@@ -81,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    spotlight.isShowing -> spotlight.hide()
                     editMode -> setEditMode(false)
                     libQuery.isNotEmpty() -> libSearch?.setText("")
                     homePager.currentItem != 0 -> homePager.currentItem = 0
@@ -114,11 +131,70 @@ class MainActivity : AppCompatActivity() {
     private fun isLandscape(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // ---------- Swipe turun buka pencarian ----------
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::spotlight.isInitialized && !spotlight.isShowing && !editMode) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchStartX = ev.x
+                    touchStartY = ev.y
+                    swipeHandled = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // Hanya di halaman Home (bukan Pustaka, biar tidak bentrok dengan scroll daftar)
+                    val onHomePage = homePager.currentItem < pagerAdapter.itemCount - 1
+                    if (!swipeHandled && onHomePage) {
+                        val dy = ev.y - touchStartY
+                        val dx = ev.x - touchStartX
+                        val density = resources.displayMetrics.density
+                        if (dy > 90 * density && abs(dy) > abs(dx) * 1.5f) {
+                            swipeHandled = true
+                            spotlight.show()
+                        }
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    // ---------- Pil "Cari" <-> titik halaman ----------
+
+    private fun setupSearchPill() {
+        val density = resources.displayMetrics.density
+        searchPill.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#B32F6BE0"))
+            cornerRadius = 13 * density
+        }
+        val icon = ContextCompat.getDrawable(this, android.R.drawable.ic_menu_search)?.mutate()
+        icon?.let {
+            it.setTint(Color.WHITE)
+            val s = (16 * density).toInt()
+            it.setBounds(0, 0, s, s)
+            searchPill.setCompoundDrawablesRelative(it, null, null, null)
+        }
+        searchPill.setOnClickListener { spotlight.show() }
+
+        // Awal: tampil pil, titik tersembunyi
+        searchPill.alpha = 1f
+        pageDots.alpha = 0f
+    }
+
+    private fun setPillMode(pill: Boolean) {
+        searchPill.animate().cancel()
+        pageDots.animate().cancel()
+        searchPill.animate().alpha(if (pill) 1f else 0f).setDuration(160).start()
+        pageDots.animate().alpha(if (pill) 0f else 1f).setDuration(160).start()
+        searchPill.isClickable = pill
+    }
+
     private fun initViews() {
         homePager = findViewById(R.id.homePager)
         dockArea = findViewById(R.id.dockArea)
         dockRecycler = findViewById(R.id.dockRecycler)
         pageDots = findViewById(R.id.pageDots)
+        searchPill = findViewById(R.id.searchPill)
         btnDone = findViewById(R.id.btnDone)
         btnSettings = findViewById(R.id.btnSettings)
 
@@ -151,6 +227,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onPageScrollStateChanged(state: Int) {
+                uiHandler.removeCallbacks(showPillRunnable)
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    uiHandler.postDelayed(showPillRunnable, 1200)
+                } else {
+                    setPillMode(false)
+                }
+            }
+
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                 val last = pagerAdapter.itemCount - 1
                 val p = when {
@@ -179,6 +264,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.homeBar).setOnClickListener {
             if (editMode) setEditMode(false)
         }
+
+        // Pencarian Spotlight (swipe turun / tap pil "Cari")
+        spotlight = SpotlightOverlay(
+            activity = this,
+            prefs = prefs,
+            blurTargets = listOf(homePager, dockArea),
+            allApps = { allApps },
+            suggestions = { recentAppsHistory },
+            onLaunch = { app -> launchApp(app) }
+        )
+        setupSearchPill()
     }
 
     // ---------- Menu tahan lama ----------
@@ -567,5 +663,15 @@ class MainActivity : AppCompatActivity() {
         } else {
             refreshLibrary()      // update "Saran"
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::spotlight.isInitialized && spotlight.isShowing) spotlight.hide(false)
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(showPillRunnable)
+        super.onDestroy()
     }
 }
