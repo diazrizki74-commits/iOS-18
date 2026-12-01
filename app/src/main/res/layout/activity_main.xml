@@ -1,289 +1,147 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#0B0D14">
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerApps"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingStart="12dp"
+        android:paddingTop="44dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="40dp" />
 
     <LinearLayout
-        android:id="@+id/customStatusBar"
         android:layout_width="match_parent"
         android:layout_height="36dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
-        app:layout_constraintTop_toTopOf="parent">
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp">
 
         <TextView
             android:id="@+id/txtStatusClock"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="09:41"
+            android:layout_weight="1"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
             android:textStyle="bold" />
 
-        <Space
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
-
-        <LinearLayout
+        <View
             android:id="@+id/btnOpenControlCenter"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:text="5G  •••"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txtStatusBattery"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="100%"
-                android:textColor="#34C759"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/widgetRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="6dp"
-        app:layout_constraintTop_toBottomOf="@id/customStatusBar">
-
-        <androidx.cardview.widget.CardView
-            android:layout_width="0dp"
-            android:layout_height="150dp"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            app:cardBackgroundColor="#E6F2F2F2"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <com.ios18.launcher.BatteryRingView
-                    android:id="@+id/batteryRing"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp" />
-
-                <TextView
-                    android:id="@+id/txtWidgetBattery"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="100%"
-                    android:textColor="#222222"
-                    android:textSize="32sp" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <androidx.cardview.widget.CardView
-            android:layout_width="0dp"
-            android:layout_height="150dp"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            app:cardBackgroundColor="#E6F2F2F2"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:id="@+id/txtWidgetDay"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="HARI"
-                    android:textColor="#E5484D"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txtWidgetDate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="1"
-                    android:textColor="#222222"
-                    android:textSize="44sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="Tidak ada acara hari ini"
-                    android:textColor="#999999"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-    </LinearLayout>
-
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/homePager"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        app:layout_constraintBottom_toTopOf="@id/pageDots"
-        app:layout_constraintTop_toBottomOf="@id/widgetRow" />
-
-    <LinearLayout
-        android:id="@+id/pageDots"
-        android:layout_width="match_parent"
-        android:layout_height="14dp"
-        android:layout_marginBottom="4dp"
-        android:gravity="center"
-        android:orientation="horizontal"
-        app:layout_constraintBottom_toTopOf="@id/btnSearch" />
-
-    <androidx.cardview.widget.CardView
-        android:id="@+id/btnSearch"
-        android:layout_width="150dp"
-        android:layout_height="34dp"
-        android:layout_marginBottom="10dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
-        app:cardBackgroundColor="#40FFFFFF"
-        app:cardCornerRadius="17dp"
-        app:cardElevation="0dp"
-        app:layout_constraintBottom_toTopOf="@id/dockCard"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
+            android:layout_width="48dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="12dp"
+            android:background="#33FFFFFF" />
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:drawableStart="@android:drawable/ic_menu_search"
-            android:drawablePadding="6dp"
-            android:drawableTint="#FFFFFF"
-            android:gravity="center"
-            android:paddingHorizontal="14dp"
-            android:text="Cari"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
-    </androidx.cardview.widget.CardView>
-
-    <androidx.cardview.widget.CardView
-        android:id="@+id/dockCard"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginBottom="8dp"
-        app:cardBackgroundColor="#40FFFFFF"
-        app:cardCornerRadius="30dp"
-        app:cardElevation="0dp"
-        app:layout_constraintBottom_toTopOf="@id/homeBar"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/dockRecycler"
-            android:layout_width="match_parent"
+            android:id="@+id/txtStatusBattery"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:padding="6dp" />
-    </androidx.cardview.widget.CardView>
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
 
     <View
         android:id="@+id/homeBar"
-        android:layout_width="130dp"
-        android:layout_height="5dp"
+        android:layout_width="140dp"
+        android:layout_height="6dp"
+        android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="10dp"
-        android:background="#CCFFFFFF"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
+        android:background="#99FFFFFF" />
 
     <FrameLayout
         android:id="@+id/recentAppsOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#E6000000"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="48dp"
-            android:text="Aplikasi Terbaru (Geser Samping)"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
-
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/recentPager"
-            android:layout_width="240dp"
-            android:layout_height="340dp"
-            android:layout_gravity="center" />
-    </FrameLayout>
-
-    <include layout="@layout/layout_control_center" />
-
-    <FrameLayout
-        android:id="@+id/searchOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#F20B0D14"
+        android:background="#CC000000"
         android:clickable="true"
         android:focusable="true"
         android:visibility="gone">
 
-        <LinearLayout
+        <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/recentPager"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingHorizontal="16dp"
-            android:paddingTop="56dp">
-
-            <androidx.cardview.widget.CardView
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                app:cardBackgroundColor="#33FFFFFF"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp">
-
-                <EditText
-                    android:id="@+id/searchInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@null"
-                    android:hint="Cari aplikasi"
-                    android:imeOptions="actionDone"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:paddingHorizontal="18dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#99FFFFFF"
-                    android:textSize="15sp" />
-            </androidx.cardview.widget.CardView>
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/searchResults"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginTop="12dp"
-                android:layout_weight="1"
-                android:clipToPadding="false" />
-        </LinearLayout>
+            android:layout_margin="40dp" />
     </FrameLayout>
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+    <LinearLayout
+        android:id="@+id/controlCenterOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D90B0D14"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/ccWifi"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_margin="6dp"
+                android:layout_weight="1"
+                android:background="#33FFFFFF"
+                android:gravity="center"
+                android:text="Wi-Fi"
+                android:textColor="#FFFFFF" />
+
+            <TextView
+                android:id="@+id/ccBluetooth"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_margin="6dp"
+                android:layout_weight="1"
+                android:background="#33FFFFFF"
+                android:gravity="center"
+                android:text="Bluetooth"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/ccFlashlight"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_margin="6dp"
+                android:layout_weight="1"
+                android:background="#33FFFFFF"
+                android:gravity="center"
+                android:text="Senter"
+                android:textColor="#FFFFFF" />
+
+            <TextView
+                android:id="@+id/ccSettings"
+                android:layout_width="0dp"
+                android:layout_height="64dp"
+                android:layout_margin="6dp"
+                android:layout_weight="1"
+                android:background="#33FFFFFF"
+                android:gravity="center"
+                android:text="Pengaturan"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/seekBrightness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:max="100"
+            android:progress="50" />
+    </LinearLayout>
+</FrameLayout>
