@@ -13,6 +13,9 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -34,18 +37,63 @@ class ContextMenuOverlay(
 
     private val dp = activity.resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+
     private var activeOverlay: View? = null
+    private var activePreviewCard: View? = null
+    private var activeMenuCard: View? = null
+    private var activeSheetCard: View? = null
 
     val isShowing: Boolean
         get() = activeOverlay != null
 
     fun dismiss() {
         val v = activeOverlay ?: return
+        val preview = activePreviewCard
+        val menu = activeMenuCard
+        val sheet = activeSheetCard
         activeOverlay = null
+        activePreviewCard = null
+        activeMenuCard = null
+        activeSheetCard = null
+
         applyBlur(false)
-        v.animate().alpha(0f).setDuration(140).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+
+        preview?.animate()?.cancel()
+        preview?.animate()
+            ?.scaleX(1f)
+            ?.scaleY(1f)
+            ?.alpha(0f)
+            ?.setDuration(160)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.start()
+
+        menu?.animate()?.cancel()
+        menu?.animate()
+            ?.scaleX(0.68f)
+            ?.scaleY(0.68f)
+            ?.alpha(0f)
+            ?.setDuration(170)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        sheet?.animate()?.cancel()
+        sheet?.animate()
+            ?.translationY(px(140).toFloat())
+            ?.alpha(0f)
+            ?.setDuration(190)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(180)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
     }
 
     private fun px(v: Int): Int = (v * dp).toInt()
@@ -70,7 +118,7 @@ class ContextMenuOverlay(
         }
 
     // =====================================================================
-    // 1. HAPTIC MENU HOME (Menu Putih + Ikon Mengambang + Blur) - menit 00:02
+    // 1. HAPTIC MENU HOME (Menu Putih + Ikon Mengambang + Blur)
     // =====================================================================
 
     fun showHomeMenu(app: AppModel, anchorView: View, isInDock: Boolean) {
@@ -98,7 +146,7 @@ class ContextMenuOverlay(
         // Preview ikon mengambang
         val previewCard = CardView(activity).apply {
             radius = 16f * dp
-            cardElevation = 10f * dp
+            cardElevation = 12f * dp
             setCardBackgroundColor(Color.WHITE)
             layoutParams = FrameLayout.LayoutParams(px(62), px(62)).apply {
                 leftMargin = (anchorX + (anchorW - px(62)) / 2).coerceIn(px(14), screenW - px(76))
@@ -119,6 +167,7 @@ class ContextMenuOverlay(
             background = roundBg("#EBEFF2F6", 18f, "#80FFFFFF")
             elevation = 12f * dp
             isClickable = true
+            alpha = 0f
         }
 
         val currentSize = prefs.getIconSizeType(app.packageName)
@@ -195,12 +244,38 @@ class ContextMenuOverlay(
             )
         )
         activeOverlay = overlay
+        activePreviewCard = previewCard
+        activeMenuCard = menuCard
 
-        previewCard.animate().scaleX(1.08f).scaleY(1.08f).setDuration(170).start()
-        menuCard.scaleX = 0.88f
-        menuCard.scaleY = 0.88f
-        menuCard.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
-        overlay.animate().alpha(1f).setDuration(160).start()
+        overlay.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        previewCard.animate()
+            .scaleX(1.10f)
+            .scaleY(1.10f)
+            .setDuration(260)
+            .setInterpolator(OvershootInterpolator(1.6f))
+            .start()
+
+        menuCard.post {
+            val pivotXPos = (anchorX + anchorW / 2f - menuLeft).coerceIn(0f, menuW.toFloat())
+            val pivotYPos = if (showAbove) menuCard.height.toFloat() else 0f
+            menuCard.pivotX = pivotXPos
+            menuCard.pivotY = pivotYPos
+            menuCard.scaleX = 0.45f
+            menuCard.scaleY = 0.45f
+            menuCard.alpha = 0f
+            menuCard.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(290)
+                .setInterpolator(OvershootInterpolator(1.18f))
+                .start()
+        }
     }
 
     private fun lightMenuRow(
@@ -238,7 +313,7 @@ class ContextMenuOverlay(
     }
 
     // =====================================================================
-    // 2. DIALOG REMOVE APP ALA iOS - menit 00:07
+    // 2. DIALOG REMOVE APP ALA iOS
     // =====================================================================
 
     fun showIosRemoveDialog(app: AppModel) {
@@ -354,13 +429,25 @@ class ContextMenuOverlay(
             )
         )
         activeOverlay = overlay
-        sheet.translationY = px(120).toFloat()
-        sheet.animate().translationY(0f).setDuration(190).start()
-        overlay.animate().alpha(1f).setDuration(160).start()
+        activeSheetCard = sheet
+
+        sheet.translationY = px(180).toFloat()
+        sheet.alpha = 0.4f
+        sheet.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(280)
+            .setInterpolator(iosSpring)
+            .start()
+        overlay.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     // =====================================================================
-    // 3. MENU GELAP APP LIBRARY + TOAST "added to Home" - menit 00:16 - 00:18
+    // 3. MENU GELAP APP LIBRARY + TOAST "added to Home"
     // =====================================================================
 
     fun showLibraryMenu(app: AppModel, anchorView: View) {
@@ -387,7 +474,7 @@ class ContextMenuOverlay(
 
         val previewCard = CardView(activity).apply {
             radius = 16f * dp
-            cardElevation = 10f * dp
+            cardElevation = 12f * dp
             setCardBackgroundColor(Color.WHITE)
             layoutParams = FrameLayout.LayoutParams(px(64), px(64)).apply {
                 leftMargin = (anchorX + (anchorW - px(64)) / 2).coerceIn(px(16), screenW - px(80))
@@ -407,6 +494,7 @@ class ContextMenuOverlay(
             background = roundBg("#EB1C1C1E", 18f, "#33FFFFFF")
             elevation = 12f * dp
             isClickable = true
+            alpha = 0f
         }
 
         menuCard.addView(darkMenuRow("App info", "ⓘ", false) {
@@ -466,12 +554,38 @@ class ContextMenuOverlay(
             )
         )
         activeOverlay = overlay
+        activePreviewCard = previewCard
+        activeMenuCard = menuCard
 
-        previewCard.animate().scaleX(1.08f).scaleY(1.08f).setDuration(170).start()
-        menuCard.scaleX = 0.88f
-        menuCard.scaleY = 0.88f
-        menuCard.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
-        overlay.animate().alpha(1f).setDuration(160).start()
+        overlay.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        previewCard.animate()
+            .scaleX(1.10f)
+            .scaleY(1.10f)
+            .setDuration(260)
+            .setInterpolator(OvershootInterpolator(1.6f))
+            .start()
+
+        menuCard.post {
+            val pivotXPos = (anchorX + anchorW / 2f - menuLeft).coerceIn(0f, menuW.toFloat())
+            val pivotYPos = if (showAbove) menuCard.height.toFloat() else 0f
+            menuCard.pivotX = pivotXPos
+            menuCard.pivotY = pivotYPos
+            menuCard.scaleX = 0.45f
+            menuCard.scaleY = 0.45f
+            menuCard.alpha = 0f
+            menuCard.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(290)
+                .setInterpolator(OvershootInterpolator(1.18f))
+                .start()
+        }
     }
 
     fun showAddedToast(app: AppModel) {
@@ -482,6 +596,9 @@ class ContextMenuOverlay(
             background = roundBg("#EB24262B", 18f, "#33FFFFFF")
             setPadding(px(12), px(10), px(16), px(10))
             alpha = 0f
+            translationY = px(28).toFloat()
+            scaleX = 0.88f
+            scaleY = 0.88f
         }
         val icon = CardView(activity).apply {
             radius = 7f * dp
@@ -518,11 +635,27 @@ class ContextMenuOverlay(
             }
         )
 
-        pill.animate().alpha(1f).setDuration(180).start()
+        pill.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(280)
+            .setInterpolator(OvershootInterpolator(1.3f))
+            .start()
+
         handler.postDelayed({
-            pill.animate().alpha(0f).setDuration(220).withEndAction {
-                (pill.parent as? ViewGroup)?.removeView(pill)
-            }.start()
+            pill.animate()
+                .alpha(0f)
+                .translationY(px(18).toFloat())
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(220)
+                .setInterpolator(iosSpring)
+                .withEndAction {
+                    (pill.parent as? ViewGroup)?.removeView(pill)
+                }
+                .start()
         }, 2100L)
     }
 
