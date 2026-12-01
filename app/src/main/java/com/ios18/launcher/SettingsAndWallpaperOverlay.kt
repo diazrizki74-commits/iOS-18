@@ -4,14 +4,10 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -36,6 +32,8 @@ class SettingsAndWallpaperOverlay(
     private val onResetHiddenApps: () -> Unit,
     private val onOpenHomeMenu: () -> Unit,
     private val onOpenWidgets: () -> Unit,
+    private val onOpenGridSettings: () -> Unit,
+    private val onOpenSearchPillSettings: () -> Unit,
     private val onOpenSystemWallpaper: () -> Unit,
     private val onApplyWallpaper: () -> Unit,
     private val onRefreshAll: () -> Unit
@@ -70,11 +68,11 @@ class SettingsAndWallpaperOverlay(
         }
     }
 
-    private fun attachFullOverlay(): FrameLayout {
+    private fun attachGlassOverlay(bgHex: String = "#A6090B10"): FrameLayout {
         dismiss()
         val host = activity.findViewById<ViewGroup>(android.R.id.content)
         val root = FrameLayout(activity).apply {
-            setBackgroundColor(Color.parseColor("#121316"))
+            setBackgroundColor(Color.parseColor(bgHex))
             alpha = 0f
             isClickable = true
         }
@@ -90,247 +88,24 @@ class SettingsAndWallpaperOverlay(
         return root
     }
 
-    // =====================================================================
-    // 1. HALAMAN SETTINGS (Dark Mode iOS) - seperti menit 00:06
-    // =====================================================================
-
-    private data class SettingRow(
-        val group: Int,
-        val iconBg: String,
-        val symbol: String,
-        val title: String,
-        val subtitle: String,
-        val onClick: () -> Unit
-    )
-
-    fun showSettings() {
-        val root = attachFullOverlay()
-        val page = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(22), px(16), px(20))
+    private fun iosSwitch(checked: Boolean): FrameLayout {
+        val wrap = FrameLayout(activity).apply {
+            background = roundBg(if (checked) "#FF34C759" else "#40FFFFFF", 14f)
+            layoutParams = LinearLayout.LayoutParams(px(46), px(27))
+            setPadding(px(2), px(2), px(2), px(2))
         }
-
-        // Top bar: tombol kembali (<-) + Search pill
-        val topBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).also { it.bottomMargin = px(14) }
-        }
-
-        val backBtn = TextView(activity).apply {
-            text = "←"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val thumb = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#24262C"))
+                setColor(Color.WHITE)
             }
-            layoutParams = LinearLayout.LayoutParams(px(40), px(40))
-            setOnClickListener { dismiss() }
-        }
-
-        val searchWrap = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = roundBg("#24262C", 20f)
-            setPadding(px(14), 0, px(14), 0)
-            layoutParams = LinearLayout.LayoutParams(0, px(40), 1f).also {
-                it.marginStart = px(12)
+            layoutParams = FrameLayout.LayoutParams(px(23), px(23)).apply {
+                gravity = if (checked) Gravity.END else Gravity.START
             }
         }
-        val searchIcon = ImageView(activity).apply {
-            setImageResource(android.R.drawable.ic_menu_search)
-            setColorFilter(Color.parseColor("#99FFFFFF"))
-            layoutParams = LinearLayout.LayoutParams(px(17), px(17))
-        }
-        val searchInput = EditText(activity).apply {
-            hint = "Search Settings"
-            setHintTextColor(Color.parseColor("#80FFFFFF"))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            isSingleLine = true
-            setBackgroundColor(Color.TRANSPARENT)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
-                it.marginStart = px(8)
-            }
-        }
-        searchWrap.addView(searchIcon)
-        searchWrap.addView(searchInput)
-        topBar.addView(backBtn)
-        topBar.addView(searchWrap)
-        page.addView(topBar)
-
-        page.addView(TextView(activity).apply {
-            text = "Settings"
-            setTextColor(Color.WHITE)
-            textSize = 28f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(px(4), 0, 0, px(14))
-        })
-
-        val scroll = ScrollView(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        }
-        val content = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroll.addView(content)
-        page.addView(scroll)
-        root.addView(page)
-
-        fun buildRows(): List<SettingRow> {
-            val iconModeLabel = when (prefs.iconThemeMode) {
-                1 -> "Dark"
-                2 -> "Tinted"
-                else -> "Light"
-            }
-            val wallLabel = when (prefs.wallpaperPreset) {
-                0 -> "Wallpaper HP (Sistem)"
-                1 -> "iOS Blue"
-                2 -> "Sunset Glow"
-                3 -> "Midnight"
-                else -> "Aurora"
-            }
-            return listOf(
-                SettingRow(0, "#FF2D55", "🎨", "Wallpaper & style", wallLabel) {
-                    showWallpaperCarousel()
-                },
-                SettingRow(0, "#0A84FF", "✦", "Appearance", "Ikon: $iconModeLabel • Grid ${prefs.gridColumns} kolom") {
-                    prefs.iconThemeMode = (prefs.iconThemeMode + 1) % 3
-                    if (prefs.iconThemeMode == 2) {
-                        val colors = arrayOf("#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24")
-                        prefs.tintColor = Color.parseColor(colors.random())
-                    }
-                    onRefreshAll()
-                    showSettings()
-                },
-                SettingRow(0, "#5856D6", "⊞", "Home and icons", "Atur grid, ukuran & tambah app") {
-                    dismiss()
-                    onOpenHomeMenu()
-                },
-                SettingRow(0, "#FF3B30", "🖼", "System Wallpaper", "Pilih gambar dari galeri HP") {
-                    dismiss()
-                    onOpenSystemWallpaper()
-                },
-                SettingRow(1, "#FF9500", "◫", "Widgets", "Weather, Clock, Battery, Music") {
-                    dismiss()
-                    onOpenWidgets()
-                },
-                SettingRow(1, "#34C759", "🔍", "Library view", if (getLibMode() == 0) "Mode Kategori" else "Daftar A-Z") {
-                    onToggleLibMode()
-                    showSettings()
-                },
-                SettingRow(1, "#30B0C7", "★", "Library Suggestions", if (getLibSuggest()) "Aktif" else "Nonaktif") {
-                    onToggleLibSuggest()
-                    showSettings()
-                },
-                SettingRow(1, "#64D2FF", "✦", "Newly Added Apps", if (getLibNew()) "Aktif" else "Nonaktif") {
-                    onToggleLibNew()
-                    showSettings()
-                },
-                SettingRow(2, "#8E8E93", "↺", "Reset Hidden Apps", "Tampilkan lagi semua app tersembunyi") {
-                    onResetHiddenApps()
-                    Toast.makeText(activity, "Semua aplikasi ditampilkan kembali", Toast.LENGTH_SHORT).show()
-                }
-            )
-        }
-
-        fun render(q: String) {
-            content.removeAllViews()
-            val query = q.trim().lowercase()
-            val rows = buildRows().filter {
-                query.isEmpty() ||
-                    it.title.lowercase().contains(query) ||
-                    it.subtitle.lowercase().contains(query)
-            }
-            val groups = rows.groupBy { it.group }
-            for ((_, groupRows) in groups.toSortedMap()) {
-                val card = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = roundBg("#1E2025", 20f)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).also { it.bottomMargin = px(14) }
-                }
-                groupRows.forEachIndexed { idx, row ->
-                    val item = LinearLayout(activity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(px(14), px(13), px(16), px(13))
-                        setOnClickListener { row.onClick() }
-                    }
-                    val badge = TextView(activity).apply {
-                        text = row.symbol
-                        textSize = 15f
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        background = roundBg(row.iconBg, 9f)
-                        layoutParams = LinearLayout.LayoutParams(px(32), px(32))
-                    }
-                    val texts = LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
-                            it.marginStart = px(14)
-                        }
-                    }
-                    texts.addView(TextView(activity).apply {
-                        text = row.title
-                        setTextColor(Color.WHITE)
-                        textSize = 15f
-                        typeface = Typeface.DEFAULT_BOLD
-                    })
-                    texts.addView(TextView(activity).apply {
-                        text = row.subtitle
-                        setTextColor(Color.parseColor("#8CFFFFFF"))
-                        textSize = 12f
-                    })
-                    val arrow = TextView(activity).apply {
-                        text = "›"
-                        textSize = 20f
-                        setTextColor(Color.parseColor("#66FFFFFF"))
-                    }
-                    item.addView(badge)
-                    item.addView(texts)
-                    item.addView(arrow)
-                    card.addView(item)
-
-                    if (idx < groupRows.lastIndex) {
-                        card.addView(View(activity).apply {
-                            setBackgroundColor(Color.parseColor("#14FFFFFF"))
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                px(1).coerceAtLeast(1)
-                            ).also { it.marginStart = px(60) }
-                        })
-                    }
-                }
-                content.addView(card)
-            }
-        }
-
-        searchInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                render(s?.toString() ?: "")
-            }
-        })
-        render("")
+        wrap.addView(thumb)
+        return wrap
     }
-
-    // =====================================================================
-    // 2. GALERI WALLPAPER CAROUSEL - seperti menit 00:13 - 00:15
-    // =====================================================================
 
     private data class WallpaperPreset(
         val id: Int,
@@ -347,14 +122,262 @@ class SettingsAndWallpaperOverlay(
         WallpaperPreset(4, "Aurora", "#065F46", "#0284C7")
     )
 
+    // =====================================================================
+    // 1. HALAMAN PENGATURAN (Frosted Glass iOS Style)
+    // =====================================================================
+
+    private data class GlassRow(
+        val iconBg: String,
+        val symbol: String,
+        val title: String,
+        val valueText: String? = null,
+        val toggle: Boolean? = null,
+        val onClick: () -> Unit
+    )
+
+    fun showSettings() {
+        val root = attachGlassOverlay("#B30B0D14")
+        val page = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(26), px(16), px(18))
+        }
+
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(4), 0, 0, px(14))
+        }
+        header.addView(TextView(activity).apply {
+            text = "Pengaturan"
+            setTextColor(Color.WHITE)
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(activity).apply {
+            text = "‹"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#2EFFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(px(36), px(36))
+            setOnClickListener { dismiss() }
+        })
+        page.addView(header)
+
+        val scroll = ScrollView(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        page.addView(scroll)
+        root.addView(page)
+
+        // Hero Card
+        val hero = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundBg("#22FFFFFF", 22f, "#26FFFFFF")
+            setPadding(px(14), px(14), px(16), px(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = px(14) }
+            setOnClickListener { showWallpaperCarousel() }
+        }
+        hero.addView(TextView(activity).apply {
+            text = "iOS\n18"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#4F46E5"))
+            ).apply { cornerRadius = 15f * dp }
+            layoutParams = LinearLayout.LayoutParams(px(54), px(54))
+        })
+        val heroTxt = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = px(14) }
+        }
+        heroTxt.addView(TextView(activity).apply {
+            text = "iOS 18 Launcher"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        heroTxt.addView(TextView(activity).apply {
+            text = "iOS 18 adalah layar utama Anda"
+            setTextColor(Color.parseColor("#A6FFFFFF"))
+            textSize = 13f
+        })
+        hero.addView(heroTxt)
+        hero.addView(TextView(activity).apply {
+            text = "›"
+            textSize = 20f
+            setTextColor(Color.parseColor("#66FFFFFF"))
+        })
+        content.addView(hero)
+
+        val pillLabel = when (prefs.searchPillSize) {
+            0 -> "Kecil"
+            2 -> "Besar"
+            else -> "Sedang"
+        }
+
+        val group1 = listOf(
+            GlassRow("#8E8E93", "⚙", "Umum", if (getLibMode() == 0) "Kategori" else "A-Z") {
+                onToggleLibMode()
+                showSettings()
+            },
+            GlassRow("#5856D6", "✦", "Dynamic Island", toggle = prefs.showDynamicIsland) {
+                prefs.showDynamicIsland = !prefs.showDynamicIsland
+                onRefreshAll()
+                showSettings()
+            },
+            GlassRow("#0A84FF", "📱", "Bilah Status", toggle = prefs.showStatusBar) {
+                prefs.showStatusBar = !prefs.showStatusBar
+                onRefreshAll()
+                showSettings()
+            },
+            GlassRow("#34C759", "☁", "Backup and Restore") {
+                Toast.makeText(activity, "Konfigurasi tersimpan di perangkat", Toast.LENGTH_SHORT).show()
+            },
+            GlassRow("#007AFF", "🌐", "Bahasa", if (prefs.appLanguage == "en") "English" else "Indonesia") {
+                prefs.appLanguage = if (prefs.appLanguage == "id") "en" else "id"
+                onRefreshAll()
+                showSettings()
+            },
+            GlassRow("#5E5CE6", "⊞", "Kisi layar", "${prefs.gridColumns}×${prefs.gridRows}") {
+                dismiss()
+                onOpenGridSettings()
+            },
+            GlassRow("#38BDF8", "☀", "Weather", toggle = prefs.showWeatherWidget) {
+                prefs.showWeatherWidget = !prefs.showWeatherWidget
+                onRefreshAll()
+                showSettings()
+            }
+        )
+
+        val group2 = listOf(
+            GlassRow("#FF2D55", "🎨", "Warna dinamis", toggle = prefs.dynamicColors) {
+                prefs.dynamicColors = !prefs.dynamicColors
+                prefs.iconThemeMode = if (prefs.dynamicColors) 2 else 0
+                if (prefs.dynamicColors) {
+                    val colors = arrayOf("#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24")
+                    prefs.tintColor = Color.parseColor(colors.random())
+                }
+                onRefreshAll()
+                showSettings()
+            },
+            GlassRow("#5856D6", "🖼", "Kaca & Buram", presets.getOrNull(prefs.wallpaperPreset)?.name ?: "Wallpaper") {
+                showWallpaperCarousel()
+            },
+            GlassRow("#FF375F", "✦", "Ikon", when (prefs.iconThemeMode) { 1 -> "Dark"; 2 -> "Tinted"; else -> "Light" }) {
+                dismiss()
+                onOpenHomeMenu()
+            },
+            GlassRow("#30B0C7", "🔍", "Search Pill", "${prefs.searchPillHeightOffset}dp • $pillLabel") {
+                dismiss()
+                onOpenSearchPillSettings()
+            },
+            GlassRow("#FF9500", "◫", "Widget") {
+                dismiss()
+                onOpenWidgets()
+            },
+            GlassRow("#30B0C7", "★", "Library Suggestions", toggle = getLibSuggest()) {
+                onToggleLibSuggest()
+                showSettings()
+            },
+            GlassRow("#64D2FF", "✦", "Newly Added Apps", toggle = getLibNew()) {
+                onToggleLibNew()
+                showSettings()
+            },
+            GlassRow("#8E8E93", "↺", "Reset Hidden Apps") {
+                onResetHiddenApps()
+                Toast.makeText(activity, "Semua aplikasi ditampilkan kembali", Toast.LENGTH_SHORT).show()
+            }
+        )
+
+        for (rows in listOf(group1, group2)) {
+            val card = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundBg("#22FFFFFF", 22f, "#26FFFFFF")
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = px(14) }
+            }
+            rows.forEachIndexed { idx, r ->
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(14), px(12), px(14), px(12))
+                    setOnClickListener { r.onClick() }
+                }
+                row.addView(TextView(activity).apply {
+                    text = r.symbol
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    background = roundBg(r.iconBg, 9f)
+                    layoutParams = LinearLayout.LayoutParams(px(32), px(32))
+                })
+                row.addView(TextView(activity).apply {
+                    text = r.title
+                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { marginStart = px(14) }
+                })
+                if (r.toggle != null) {
+                    row.addView(iosSwitch(r.toggle))
+                } else {
+                    if (r.valueText != null) {
+                        row.addView(TextView(activity).apply {
+                            text = r.valueText
+                            setTextColor(Color.parseColor("#99FFFFFF"))
+                            textSize = 14f
+                            setPadding(0, 0, px(6), 0)
+                        })
+                    }
+                    row.addView(TextView(activity).apply {
+                        text = "›"
+                        textSize = 20f
+                        setTextColor(Color.parseColor("#66FFFFFF"))
+                    })
+                }
+                card.addView(row)
+                if (idx < rows.lastIndex) {
+                    card.addView(View(activity).apply {
+                        setBackgroundColor(Color.parseColor("#18FFFFFF"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            px(1).coerceAtLeast(1)
+                        ).apply { marginStart = px(60) }
+                    })
+                }
+            }
+            content.addView(card)
+        }
+    }
+
+    // =====================================================================
+    // 2. GALERI WALLPAPER CAROUSEL
+    // =====================================================================
+
     fun showWallpaperCarousel() {
-        val root = attachFullOverlay()
+        val root = attachGlassOverlay("#EB121316")
         val page = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, px(22), 0, px(24))
         }
 
-        // Top bar
         val topBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -408,7 +431,6 @@ class SettingsAndWallpaperOverlay(
         topBar.addView(sysBtn)
         page.addView(topBar)
 
-        // Carousel ViewPager2
         val pager = ViewPager2(activity).apply {
             offscreenPageLimit = 3
             clipChildren = false
@@ -493,7 +515,6 @@ class SettingsAndWallpaperOverlay(
                 box.removeAllViews()
 
                 if (position == presets.size) {
-                    // Kartu "+ Add" di akhir (menit 00:15)
                     box.background = roundBg("#1E2025", 28f, "#FF0A84FF", 2)
                     val plus = TextView(activity).apply {
                         text = "+"
