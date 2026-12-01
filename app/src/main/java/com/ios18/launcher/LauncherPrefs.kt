@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class LauncherPrefs(context: Context) {
+
     private val prefs = context.getSharedPreferences("ios18_prefs", Context.MODE_PRIVATE)
 
     // 0 = Low (Low-End), 1 = Medium, 2 = High
@@ -25,6 +26,41 @@ class LauncherPrefs(context: Context) {
     var isLargeIcons: Boolean
         get() = prefs.getBoolean("large_icons", false)
         set(value) = prefs.edit().putBoolean("large_icons", value).apply()
+
+    // Sembunyikan nama aplikasi di Home (default true biar bersih seperti iOS Liquid Glass)
+    var hideLabels: Boolean
+        get() = prefs.getBoolean("hide_labels", true)
+        set(value) = prefs.edit().putBoolean("hide_labels", value).apply()
+
+    var gridColumns: Int
+        get() = prefs.getInt("grid_columns", 4)
+        set(value) = prefs.edit().putInt("grid_columns", value).apply()
+
+    // Status tampil/sembunyi widget di Home
+    var showWeatherWidget: Boolean
+        get() = prefs.getBoolean("show_weather_widget", true)
+        set(value) = prefs.edit().putBoolean("show_weather_widget", value).apply()
+
+    var showBatteryWidget: Boolean
+        get() = prefs.getBoolean("show_battery_widget", true)
+        set(value) = prefs.edit().putBoolean("show_battery_widget", value).apply()
+
+    var showMusicWidget: Boolean
+        get() = prefs.getBoolean("show_music_widget", true)
+        set(value) = prefs.edit().putBoolean("show_music_widget", value).apply()
+
+    // Gaya kaca widget (0 = Kaca Terang, 1 = Kaca Gelap, 2 = Kaca Biru)
+    var weatherStyle: Int
+        get() = prefs.getInt("weather_style", 0)
+        set(value) = prefs.edit().putInt("weather_style", value).apply()
+
+    var batteryStyle: Int
+        get() = prefs.getInt("battery_style", 0)
+        set(value) = prefs.edit().putInt("battery_style", value).apply()
+
+    var musicStyle: Int
+        get() = prefs.getInt("music_style", 0)
+        set(value) = prefs.edit().putInt("music_style", value).apply()
 
     // Sudah melewati setup awal (OnboardingActivity)?
     var onboardingDone: Boolean
