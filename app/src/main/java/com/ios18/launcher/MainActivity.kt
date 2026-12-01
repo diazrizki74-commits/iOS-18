@@ -11,13 +11,17 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -50,6 +54,28 @@ class MainActivity : AppCompatActivity() {
     private val recentAppsHistory = mutableListOf<AppModel>()
     private var isTorchOn = false
     private var editMode = false
+    private var pendingReload = false
+
+    // App Library
+    private var libMode = 0              // 0 = Kategori, 1 = Daftar A-Z
+    private var libShowSuggest = true
+    private var libShowNew = true
+    private var libQuery = ""
+    private var libSearch: EditText? = null
+    private var libCancel: View? = null
+    private var libToggle: TextView? = null
+
+    private val libraryAdapter: LibraryAdapter by lazy {
+        LibraryAdapter(
+            prefs = prefs,
+            onAppClick = { app -> launchApp(app) },
+            onAppLongClick = { app, v -> showAppMenu(app, v, false) }
+        )
+    }
+
+    private val categoryOrder = listOf(
+        "Sosial", "Hiburan & Kreativitas", "Game", "Produktivitas", "Utilitas", "Lainnya"
+    )
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -63,6 +89,10 @@ class MainActivity : AppCompatActivity() {
 
         prefs = LauncherPrefs(this)
         layoutPrefs = getSharedPreferences("home_layout", Context.MODE_PRIVATE)
+        libMode = layoutPrefs.getInt("lib_mode", 0)
+        libShowSuggest = layoutPrefs.getBoolean("lib_suggest", true)
+        libShowNew = layoutPrefs.getBoolean("lib_new", true)
+
         hideSystemBarsKeepCustomStatusBar()
         initViews()
         applyGraphicsSettings()
@@ -71,7 +101,11 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (editMode) setEditMode(false)
+                when {
+                    editMode -> setEditMode(false)
+                    libQuery.isNotEmpty() -> libSearch?.setText("")
+                    homePager.currentItem != 0 -> homePager.currentItem = 0
+                }
             }
         })
     }
@@ -113,23 +147,35 @@ class MainActivity : AppCompatActivity() {
         txtClock = findViewById(R.id.txtStatusClock)
         txtBattery = findViewById(R.id.txtStatusBattery)
 
+        // Pager full sampai bawah (padding bawah diatur di adapter) supaya App Library lega
+        (homePager.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.bottomMargin = 0
+            homePager.layoutParams = it
+        }
+
         pagerAdapter = HomePagerAdapter(
             pages = listOf(emptyList()),
             prefs = prefs,
             spanCount = { if (isLandscape()) 6 else 4 },
             onAppClick = { app -> if (!editMode) launchApp(app) },
-            onAppLongClick = { _, _ -> setEditMode(true) },
+            onAppLongClick = { app, v -> if (!editMode) showAppMenu(app, v, true) },
             onRemoveClick = { app -> hideFromHome(app) },
-            onBackgroundLongClick = { setEditMode(true) }
+            onBackgroundLongClick = { setEditMode(true) },
+            bindLibrary = { view -> bindLibraryPage(view) }
         )
         homePager.adapter = pagerAdapter
         homePager.offscreenPageLimit = 2
         homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 buildDots(pagerAdapter.itemCount, position)
+                if (position != pagerAdapter.itemCount - 1) {
+                    libSearch?.let {
+                        it.clearFocus()
+                        hideKeyboard(it)
+                    }
+                }
             }
 
-            // Dock turun + memudar mengikuti gesekan jari menuju App Library
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                 val last = pagerAdapter.itemCount - 1
                 val p = when {
@@ -146,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             apps = dockApps,
             prefs = prefs,
             onAppClick = { app, _ -> if (!editMode) launchApp(app) },
-            onAppLongClick = { _, _ -> setEditMode(true) },
+            onAppLongClick = { app, v -> if (!editMode) showAppMenu(app, v, false) },
             showLabels = false
         )
         dockRecycler.layoutManager = GridLayoutManager(this, 4)
@@ -198,7 +244,205 @@ class MainActivity : AppCompatActivity() {
         recentPager.offscreenPageLimit = 3
     }
 
-    // ---------- Dock animation ----------
+    // ---------- Menu tahan lama ----------
+
+    private fun showAppMenu(app: AppModel, anchor: View, homeActions: Boolean) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, "Hapus aplikasi")
+        if (homeActions) {
+            popup.menu.add(0, 2, 1, "Edit layar utama")
+            popup.menu.add(0, 3, 2, "Sembunyikan aplikasi")
+        }
+        popup.menu.add(0, 4, 3, "Info aplikasi")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> uninstallApp(app)
+                2 -> setEditMode(true)
+                3 -> hideFromHome(app)
+                4 -> openAppInfo(app)
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun uninstallApp(app: AppModel) {
+        try {
+            pendingReload = true
+            startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+        } catch (e: Exception) {
+            pendingReload = false
+            Toast.makeText(this, "Tidak bisa menghapus aplikasi ini", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openAppInfo(app: AppModel) {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${app.packageName}")
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "Info aplikasi tidak tersedia", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---------- App Library ----------
+
+    private fun bindLibraryPage(root: View) {
+        val rv = root.findViewById<RecyclerView>(R.id.libRecycler)
+        val search = root.findViewById<EditText>(R.id.libSearch)
+        val cancel = root.findViewById<View>(R.id.libCancel)
+        val toggle = root.findViewById<TextView>(R.id.libToggle)
+        libSearch = search
+        libCancel = cancel
+        libToggle = toggle
+
+        val span = if (isLandscape()) 6 else 4
+
+        if (rv.adapter == null) {
+            val gm = GridLayoutManager(this, span)
+            gm.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int =
+                    if (libraryAdapter.isFullWidth(position)) gm.spanCount else 1
+            }
+            rv.layoutManager = gm
+            rv.adapter = libraryAdapter
+
+            search.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    libQuery = s?.toString() ?: ""
+                    cancel.visibility =
+                        if (libQuery.isNotEmpty() || search.hasFocus()) View.VISIBLE else View.GONE
+                    refreshLibrary()
+                }
+            })
+            search.setOnFocusChangeListener { _, hasFocus ->
+                cancel.visibility =
+                    if (hasFocus || libQuery.isNotEmpty()) View.VISIBLE else View.GONE
+            }
+            search.setOnEditorActionListener { v, _, _ ->
+                hideKeyboard(v)
+                true
+            }
+            cancel.setOnClickListener {
+                search.setText("")
+                search.clearFocus()
+                hideKeyboard(search)
+                cancel.visibility = View.GONE
+            }
+            toggle.setOnClickListener {
+                libMode = if (libMode == 0) 1 else 0
+                saveLibPrefs()
+                refreshLibrary()
+            }
+        } else {
+            (rv.layoutManager as? GridLayoutManager)?.spanCount = span
+        }
+        refreshLibrary()
+    }
+
+    private fun refreshLibrary() {
+        val (items, rows) = libraryItems(libQuery)
+        libraryAdapter.submit(items, rows)
+        libToggle?.text = if (libMode == 0) "☰" else "▦"
+    }
+
+    private fun saveLibPrefs() {
+        layoutPrefs.edit()
+            .putInt("lib_mode", libMode)
+            .putBoolean("lib_suggest", libShowSuggest)
+            .putBoolean("lib_new", libShowNew)
+            .apply()
+    }
+
+    private fun libraryItems(query: String): Pair<List<LibItem>, Boolean> {
+        val q = query.trim().lowercase()
+
+        // Mode cari: hasil berupa baris
+        if (q.isNotEmpty()) {
+            val result = allApps.filter { it.label.lowercase().contains(q) }
+            return Pair(result.map { LibItem.Entry(it) }, true)
+        }
+
+        val out = mutableListOf<LibItem>()
+
+        // Mode daftar A-Z
+        if (libMode == 1) {
+            var lastLetter = ""
+            for (a in allApps) {
+                val first = a.label.trim().take(1).uppercase()
+                val letter = if (first.isNotEmpty() && first[0].isLetter()) first else "#"
+                if (letter != lastLetter) {
+                    out.add(LibItem.Header(letter))
+                    lastLetter = letter
+                }
+                out.add(LibItem.Entry(a))
+            }
+            return Pair(out, true)
+        }
+
+        // Mode kategori
+        if (libShowSuggest) {
+            val suggest = recentAppsHistory.take(8)
+            if (suggest.isNotEmpty()) {
+                out.add(LibItem.Header("Saran"))
+                suggest.forEach { out.add(LibItem.Entry(it)) }
+            }
+        }
+        if (libShowNew) {
+            val newest = allApps.filter { it.installTime > 0 }
+                .sortedByDescending { it.installTime }
+                .take(8)
+            if (newest.isNotEmpty()) {
+                out.add(LibItem.Header("Baru Ditambahkan"))
+                newest.forEach { out.add(LibItem.Entry(it)) }
+            }
+        }
+        val groups = allApps.groupBy { categoryOf(it) }
+        for (name in categoryOrder) {
+            val list = groups[name] ?: continue
+            if (list.isEmpty()) continue
+            out.add(LibItem.Header(name))
+            list.forEach { out.add(LibItem.Entry(it)) }
+        }
+        return Pair(out, false)
+    }
+
+    private fun categoryOf(app: AppModel): String {
+        when (app.category) {
+            0 -> return "Game"
+            1, 2, 3 -> return "Hiburan & Kreativitas"
+            4, 5 -> return "Sosial"
+            6 -> return "Utilitas"
+            7 -> return "Produktivitas"
+        }
+        val p = app.packageName.lowercase()
+        fun has(vararg k: String): Boolean = k.any { p.contains(it) }
+        return when {
+            has("whatsapp", "telegram", "instagram", "facebook", "discord", "snapchat",
+                "twitter", "tiktok", "musically", "trill", "messenger", "wechat", "naver.line") -> "Sosial"
+            has("garena", "supercell", "activision", "roblox", "moonton", "gameloft", "mojang") -> "Game"
+            has("youtube", "spotify", "netflix", "music", "video", "player", "photos",
+                "gallery", "camera", "capcut", "canva", "alight", "inshot") -> "Hiburan & Kreativitas"
+            has("docs", "sheets", "drive", "notes", "office", "calendar", "gmail", "mail",
+                "keep", "claude", "chatgpt") -> "Produktivitas"
+            has("settings", "dialer", "contacts", "clock", "calculator", "files", "manager",
+                "weather", "browser", "chrome", "dana", "xshare", "archiver", "recorder") -> "Utilitas"
+            else -> "Lainnya"
+        }
+    }
+
+    private fun hideKeyboard(v: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(v.windowToken, 0)
+    }
+
+    // ---------- Animasi dock ----------
 
     /** p = 0 -> dock terlihat penuh, p = 1 -> dock tersembunyi (App Library). */
     private fun applyDockProgress(p: Float) {
@@ -240,7 +484,7 @@ class MainActivity : AppCompatActivity() {
         val pages = mutableListOf<List<AppModel>>()
         val chunks = homeApps.chunked(24)
         if (chunks.isEmpty()) pages.add(emptyList()) else pages.addAll(chunks)
-        pages.add(allApps.toList()) // halaman terakhir = App Library
+        pages.add(emptyList()) // halaman terakhir = App Library (diisi oleh LibraryAdapter)
 
         pagerAdapter.submit(pages)
         dockAdapter.updateData(dockApps)
@@ -318,11 +562,22 @@ class MainActivity : AppCompatActivity() {
         for (info in resolvedList) {
             val pkg = info.activityInfo.packageName
             if (pkg == packageName) continue
+
+            val cat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                info.activityInfo.applicationInfo.category else -1
+            val installTime = try {
+                pm.getPackageInfo(pkg, 0).firstInstallTime
+            } catch (e: Exception) {
+                0L
+            }
+
             allApps.add(
                 AppModel(
                     label = info.loadLabel(pm).toString(),
                     packageName = pkg,
-                    icon = info.loadIcon(pm)
+                    icon = info.loadIcon(pm),
+                    category = cat,
+                    installTime = installTime
                 )
             )
         }
@@ -384,7 +639,10 @@ class MainActivity : AppCompatActivity() {
             "Ikon iOS 18: Mode Tinted (Biru/Ungu/Hijau)",
             "Ukuran Ikon: Toggle Besar / Standar",
             "Ganti Wallpaper HP",
-            "Tampilkan lagi semua app di Home"
+            "Tampilkan lagi semua app di Home",
+            "Pustaka: ganti tampilan (Kategori / Daftar A-Z)",
+            "Pustaka: tampil/sembunyi \"Saran\"",
+            "Pustaka: tampil/sembunyi \"Baru Ditambahkan\""
         )
 
         AlertDialog.Builder(this)
@@ -407,10 +665,23 @@ class MainActivity : AppCompatActivity() {
                         layoutPrefs.edit().remove("hidden").apply()
                         rebuildHome()
                     }
+                    9 -> {
+                        libMode = if (libMode == 0) 1 else 0
+                        saveLibPrefs()
+                    }
+                    10 -> {
+                        libShowSuggest = !libShowSuggest
+                        saveLibPrefs()
+                    }
+                    11 -> {
+                        libShowNew = !libShowNew
+                        saveLibPrefs()
+                    }
                 }
                 applyGraphicsSettings()
                 pagerAdapter.refresh()
                 dockAdapter.notifyDataSetChanged()
+                refreshLibrary()
             }
             .show()
     }
@@ -447,6 +718,13 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(statusReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             registerReceiver(statusReceiver, filter)
+        }
+
+        if (pendingReload) {
+            pendingReload = false
+            loadInstalledApps()   // refresh setelah hapus aplikasi
+        } else {
+            refreshLibrary()      // update "Saran"
         }
     }
 
