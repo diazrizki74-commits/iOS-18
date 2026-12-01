@@ -34,7 +34,6 @@ class AppAdapter(
         holder.txtLabel.text = app.label
         holder.imgIcon.setImageDrawable(app.icon)
 
-        // Kustomisasi Ukuran Ikon (iOS 18 Large Mode)
         val density = holder.itemView.context.resources.displayMetrics.density
         val iconSizePx = ((if (prefs.isLargeIcons) 66 else 56) * density).toInt()
         holder.cardIcon.layoutParams.width = iconSizePx
@@ -42,17 +41,16 @@ class AppAdapter(
         holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
         holder.txtLabel.visibility = if (prefs.isLargeIcons) View.GONE else View.VISIBLE
 
-        // Kustomisasi Warna Ikon iOS 18 (Light / Dark / Tinted)
         when (prefs.iconThemeMode) {
-            0 -> { // Light
+            0 -> {
                 holder.cardIcon.setCardBackgroundColor(Color.WHITE)
                 holder.imgIcon.clearColorFilter()
             }
-            1 -> { // Dark
+            1 -> {
                 holder.cardIcon.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
                 holder.imgIcon.colorFilter = PorterDuffColorFilter(Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY)
             }
-            2 -> { // Tinted
+            2 -> {
                 holder.cardIcon.setCardBackgroundColor(Color.parseColor("#141416"))
                 holder.imgIcon.colorFilter = PorterDuffColorFilter(prefs.tintColor, PorterDuff.Mode.SRC_ATOP)
             }
