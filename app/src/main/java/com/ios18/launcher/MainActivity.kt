@@ -49,6 +49,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spotlight: SpotlightOverlay
     private lateinit var editSheets: HomeEditSheets
     private lateinit var settingsOverlay: SettingsAndWallpaperOverlay
+    private lateinit var gridSettingsOverlay: GridSettingsOverlay
+    private lateinit var searchPillOverlay: SearchPillSettingsOverlay
     private lateinit var contextMenu: ContextMenuOverlay
 
     private lateinit var topEditBar: View
@@ -64,16 +66,13 @@ class MainActivity : AppCompatActivity() {
     private var editMode = false
     private var pendingReload = false
 
-    // Gesture swipe turun -> pencarian
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var swipeHandled = false
 
-    // Pil "Search" <-> titik halaman
     private val uiHandler = Handler(Looper.getMainLooper())
     private val showPillRunnable = Runnable { setPillMode(true) }
 
-    // App Library
     private var libMode = 0
     private var libShowSuggest = true
     private var libShowNew = true
@@ -116,6 +115,8 @@ class MainActivity : AppCompatActivity() {
                 when {
                     contextMenu.isShowing -> contextMenu.dismiss()
                     folderOverlay != null -> closeLibraryFolderPopup()
+                    gridSettingsOverlay.isShowing -> gridSettingsOverlay.dismiss()
+                    searchPillOverlay.isShowing -> searchPillOverlay.dismiss()
                     settingsOverlay.isShowing -> settingsOverlay.dismiss()
                     editSheets.isShowing -> editSheets.dismiss()
                     spotlight.isShowing -> spotlight.hide()
@@ -184,6 +185,8 @@ class MainActivity : AppCompatActivity() {
         if (::spotlight.isInitialized && !spotlight.isShowing && !editMode &&
             (!::editSheets.isInitialized || !editSheets.isShowing) &&
             (!::settingsOverlay.isInitialized || !settingsOverlay.isShowing) &&
+            (!::gridSettingsOverlay.isInitialized || !gridSettingsOverlay.isShowing) &&
+            (!::searchPillOverlay.isInitialized || !searchPillOverlay.isShowing) &&
             (!::contextMenu.isInitialized || !contextMenu.isShowing) &&
             folderOverlay == null
         ) {
@@ -232,7 +235,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSearchPill() {
         val density = resources.displayMetrics.density
-        searchPill.background = glassPill("#42FFFFFF", 14f)
+        searchPill.background = glassPill("#42FFFFFF", 20f)
         btnQuickAdd.background = glassCircle("#42FFFFFF")
 
         val icon = ContextCompat.getDrawable(this, android.R.drawable.ic_menu_search)?.mutate()
@@ -245,8 +248,38 @@ class MainActivity : AppCompatActivity() {
         searchPill.setOnClickListener { spotlight.show() }
         btnQuickAdd.setOnClickListener { setEditMode(true) }
 
+        applySearchPillLayout()
+
         searchPillRow.alpha = 1f
         pageDots.alpha = 0f
+    }
+
+    private fun applySearchPillLayout() {
+        val d = resources.displayMetrics.density
+        val hPx = (prefs.searchPillHeightDp * d).toInt()
+        val wPx = (86 * d * (prefs.searchPillWidthScale / 100f)).toInt()
+
+        searchPill.layoutParams = (searchPill.layoutParams as LinearLayout.LayoutParams).apply {
+            width = ViewGroup.LayoutParams.WRAP_CONTENT
+            height = hPx
+        }
+        searchPill.minWidth = wPx
+        searchPill.textSize = when {
+            prefs.searchPillHeightDp >= 34 -> 14f
+            prefs.searchPillHeightDp <= 24 -> 11f
+            else -> 13f
+        }
+        searchPill.text = if (prefs.appLanguage == "en") "Search" else "Cari"
+
+        btnQuickAdd.layoutParams = (btnQuickAdd.layoutParams as LinearLayout.LayoutParams).apply {
+            width = hPx
+            height = hPx
+        }
+
+        searchBarHolder.layoutParams = (searchBarHolder.layoutParams as LinearLayout.LayoutParams).apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+            bottomMargin = (prefs.searchPillHeightOffset * d).toInt()
+        }
     }
 
     private fun setupEditChrome() {
@@ -298,6 +331,22 @@ class MainActivity : AppCompatActivity() {
         btnQuickAdd.isClickable = pill
     }
 
+    private fun hasActiveWidget(): Boolean =
+        prefs.showWeatherWidget || prefs.showBatteryWidget ||
+            prefs.showClockWidget || prefs.showCalendarWidget ||
+            prefs.showToolsWidget || prefs.showMusicWidget
+
+    private fun currentHomeApps(): List<AppModel> {
+        val hidden = hiddenSet()
+        val dockPkgs = dockApps.map { it.packageName }.toSet()
+        val rawHomeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
+        val savedOrder = prefs.loadHomeOrder()
+        val orderIdx = savedOrder.withIndex().associate { it.value to it.index }
+        return rawHomeApps.sortedWith(
+            compareBy({ orderIdx[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() })
+        )
+    }
+
     private fun initViews() {
         homePager = findViewById(R.id.homePager)
         dockArea = findViewById(R.id.dockArea)
@@ -313,6 +362,27 @@ class MainActivity : AppCompatActivity() {
         btnEye = findViewById(R.id.btnEye)
         btnDone = findViewById(R.id.btnDone)
         editDockBar = findViewById(R.id.editDockBar)
+
+        gridSettingsOverlay = GridSettingsOverlay(
+            activity = this,
+            prefs = prefs,
+            blurTargets = listOf(homePager, dockArea),
+            homeApps = { currentHomeApps() },
+            dockApps = { dockApps },
+            hasWidget = { hasActiveWidget() },
+            onApplied = { rebuildHome() }
+        )
+
+        searchPillOverlay = SearchPillSettingsOverlay(
+            activity = this,
+            prefs = prefs,
+            blurTargets = listOf(homePager, dockArea),
+            dockApps = { dockApps },
+            onApplied = {
+                applySearchPillLayout()
+                rebuildHome()
+            }
+        )
 
         contextMenu = ContextMenuOverlay(
             activity = this,
@@ -346,7 +416,9 @@ class MainActivity : AppCompatActivity() {
                 pagerAdapter.refresh()
                 dockAdapter.notifyDataSetChanged()
                 refreshLibrary()
-            }
+            },
+            onOpenGridSettings = { gridSettingsOverlay.show() },
+            onOpenSearchPillSettings = { searchPillOverlay.show() }
         )
 
         settingsOverlay = SettingsAndWallpaperOverlay(
@@ -376,6 +448,8 @@ class MainActivity : AppCompatActivity() {
             },
             onOpenHomeMenu = { editSheets.showHomeFloatingMenu() },
             onOpenWidgets = { editSheets.showWidgetBottomSheet() },
+            onOpenGridSettings = { gridSettingsOverlay.show() },
+            onOpenSearchPillSettings = { searchPillOverlay.show() },
             onOpenSystemWallpaper = {
                 prefs.wallpaperPreset = 0
                 applyWallpaperBackground()
@@ -383,7 +457,8 @@ class MainActivity : AppCompatActivity() {
             },
             onApplyWallpaper = { applyWallpaperBackground() },
             onRefreshAll = {
-                pagerAdapter.refresh()
+                applySearchPillLayout()
+                rebuildHome()
                 dockAdapter.notifyDataSetChanged()
                 refreshLibrary()
             }
@@ -595,7 +670,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- App Library (Folder 2x2 iOS + Popup Folder) ----------
+    // ---------- App Library ----------
 
     private fun bindLibraryPage(root: View) {
         val rv = root.findViewById<RecyclerView>(R.id.libRecycler)
@@ -657,6 +732,13 @@ class MainActivity : AppCompatActivity() {
             (rv?.layoutManager as? GridLayoutManager)?.spanCount = cols
             val result = allApps.filter { it.label.lowercase().contains(q) }
             libraryAdapter.submit(result.map { LibItem.Entry(it) })
+            return
+        }
+
+        if (libMode == 1) {
+            val cols = if (isLandscape()) 6 else 4
+            (rv?.layoutManager as? GridLayoutManager)?.spanCount = cols
+            libraryAdapter.submit(allApps.map { LibItem.Entry(it) })
             return
         }
 
@@ -825,6 +907,8 @@ class MainActivity : AppCompatActivity() {
     private fun setEditMode(on: Boolean) {
         if (!on && ::editSheets.isInitialized) editSheets.dismiss()
         if (!on && ::settingsOverlay.isInitialized) settingsOverlay.dismiss()
+        if (!on && ::gridSettingsOverlay.isInitialized) gridSettingsOverlay.dismiss()
+        if (!on && ::searchPillOverlay.isInitialized) searchPillOverlay.dismiss()
         if (!on && ::contextMenu.isInitialized) contextMenu.dismiss()
         editMode = on
         pagerAdapter.editMode = on
@@ -854,25 +938,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rebuildHome() {
-        val hidden = hiddenSet()
-        val dockPkgs = dockApps.map { it.packageName }.toSet()
-        val rawHomeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
+        val homeApps = currentHomeApps()
+        val hasWidget = hasActiveWidget()
+        val widgetRows = if (hasWidget) (if (prefs.showMusicWidget) 3 else 2) else 0
+        val firstCount = prefs.gridColumns * (prefs.gridRows - widgetRows).coerceAtLeast(1)
+        val perPage = prefs.gridColumns * prefs.gridRows
 
-        val savedOrder = prefs.loadHomeOrder()
-        val orderIdx = savedOrder.withIndex().associate { it.value to it.index }
-        val homeApps = rawHomeApps.sortedWith(compareBy({ orderIdx[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
-
-        val hasWidget = prefs.showWeatherWidget || prefs.showBatteryWidget ||
-            prefs.showClockWidget || prefs.showCalendarWidget ||
-            prefs.showToolsWidget || prefs.showMusicWidget
-        val firstCount = if (hasWidget) prefs.gridColumns * 3 else prefs.gridColumns * 5
         val pages = mutableListOf<List<AppModel>>()
         if (homeApps.isEmpty()) {
             pages.add(emptyList())
         } else {
             pages.add(homeApps.take(firstCount))
             val rest = homeApps.drop(firstCount)
-            if (rest.isNotEmpty()) pages.addAll(rest.chunked(prefs.gridColumns * 5))
+            if (rest.isNotEmpty()) pages.addAll(rest.chunked(perPage))
         }
         pages.add(emptyList())
 
@@ -973,6 +1051,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBarsKeepCustomStatusBar()
+        applySearchPillLayout()
         if (pendingReload) {
             pendingReload = false
             loadInstalledApps()
@@ -986,6 +1065,8 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         closeLibraryFolderPopup()
         if (::contextMenu.isInitialized) contextMenu.dismiss()
+        if (::gridSettingsOverlay.isInitialized) gridSettingsOverlay.dismiss()
+        if (::searchPillOverlay.isInitialized) searchPillOverlay.dismiss()
         if (::settingsOverlay.isInitialized) settingsOverlay.dismiss()
         if (::editSheets.isInitialized) editSheets.dismiss()
         if (::spotlight.isInitialized && spotlight.isShowing) spotlight.hide(false)
