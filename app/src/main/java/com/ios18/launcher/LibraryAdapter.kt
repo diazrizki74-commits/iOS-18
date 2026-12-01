@@ -7,8 +7,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,7 +26,7 @@ sealed class LibItem {
 
 class LibraryAdapter(
     private val prefs: LauncherPrefs,
-    private val onAppClick: (AppModel) -> Unit,
+    private val onAppClick: (AppModel, View) -> Unit,
     private val onAppLongClick: (AppModel, View) -> Unit,
     private val onFolderOpen: (String, List<AppModel>) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -75,6 +78,32 @@ class LibraryAdapter(
         }
     }
 
+    private fun attachBounce(touchView: View, animTarget: View, pressedScale: Float = 0.89f) {
+        touchView.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(95)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(250)
+                        .setInterpolator(OvershootInterpolator(1.45f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
     private fun bindFolder(holder: FolderHolder, folder: LibItem.FolderCard) {
         val ctx = holder.root.context
         val dp = ctx.resources.displayMetrics.density
@@ -98,6 +127,7 @@ class LibraryAdapter(
             )
             setOnClickListener { onFolderOpen(folder.title, folder.apps) }
         }
+        attachBounce(box, box, 0.94f)
 
         val apps = folder.apps
         val useMiniGrid = apps.size > 4
@@ -167,7 +197,8 @@ class LibraryAdapter(
         }
         applyCardTheme(card, img)
         card.addView(img)
-        card.setOnClickListener { onAppClick(app) }
+        attachBounce(card, card, 0.89f)
+        card.setOnClickListener { onAppClick(app, card) }
         card.setOnLongClickListener {
             onAppLongClick(app, card)
             true
@@ -188,6 +219,7 @@ class LibraryAdapter(
             layoutParams = LinearLayout.LayoutParams(px(54), px(54))
             setOnClickListener { onFolderOpen(folder.title, folder.apps) }
         }
+        attachBounce(cluster, cluster, 0.89f)
         val r1 = createFolderRow(ctx, px(4))
         r1.addView(createMiniIcon(ctx, miniApps.getOrNull(0), dp))
         r1.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(4), 1) })
@@ -236,8 +268,13 @@ class LibraryAdapter(
         holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
         holder.txtLabel.visibility = if (prefs.isLargeIcons) View.GONE else View.VISIBLE
 
+        holder.cardIcon.animate().cancel()
+        holder.cardIcon.scaleX = 1f
+        holder.cardIcon.scaleY = 1f
+
         applyCardTheme(holder.cardIcon, holder.imgIcon)
-        holder.itemView.setOnClickListener { onAppClick(app) }
+        attachBounce(holder.itemView, holder.cardIcon, 0.89f)
+        holder.itemView.setOnClickListener { onAppClick(app, holder.cardIcon) }
         holder.itemView.setOnLongClickListener {
             onAppLongClick(app, holder.cardIcon)
             true
@@ -263,6 +300,16 @@ class LibraryAdapter(
                 )
             }
         }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is GridHolder) {
+            holder.itemView.setOnTouchListener(null)
+            holder.cardIcon.animate().cancel()
+            holder.cardIcon.scaleX = 1f
+            holder.cardIcon.scaleY = 1f
+        }
+        super.onViewRecycled(holder)
     }
 
     companion object {
