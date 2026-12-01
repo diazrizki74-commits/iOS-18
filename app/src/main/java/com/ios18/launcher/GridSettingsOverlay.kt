@@ -8,8 +8,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
@@ -29,7 +33,9 @@ class GridSettingsOverlay(
     private val onApplied: () -> Unit
 ) {
     private val dp = activity.resources.displayMetrics.density
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
     private var activeView: View? = null
+    private var activePage: View? = null
 
     val isShowing: Boolean get() = activeView != null
 
@@ -52,13 +58,56 @@ class GridSettingsOverlay(
             if (strokeHex != null) setStroke(px(strokeDp).coerceAtLeast(1), Color.parseColor(strokeHex))
         }
 
+    private fun attachBounce(target: View, pressedScale: Float = 0.94f) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(90)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(230)
+                        .setInterpolator(OvershootInterpolator(1.35f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
     fun dismiss() {
         val v = activeView ?: return
+        val p = activePage
         activeView = null
+        activePage = null
         applyBlur(false)
-        v.animate().alpha(0f).setDuration(150).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+
+        p?.animate()?.cancel()
+        p?.animate()
+            ?.translationY(activity.resources.displayMetrics.heightPixels * 0.14f)
+            ?.alpha(0f)
+            ?.setDuration(220)
+            ?.setInterpolator(iosSpring)
+            ?.start()
+
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
     }
 
     fun show() {
@@ -103,6 +152,8 @@ class GridSettingsOverlay(
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
             setOnClickListener { dismiss() }
         }
+        attachBounce(backBtn, 0.90f)
+
         val title = TextView(activity).apply {
             text = "Kisi layar"
             setTextColor(Color.WHITE)
@@ -123,6 +174,8 @@ class GridSettingsOverlay(
             }
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
         }
+        attachBounce(resetBtn, 0.90f)
+
         topBar.addView(backBtn)
         topBar.addView(title)
         topBar.addView(resetBtn)
@@ -159,6 +212,18 @@ class GridSettingsOverlay(
         previewShell.addView(previewContentWrap)
         previewShell.addView(previewDockWrap)
         page.addView(previewShell)
+
+        fun bouncePreview() {
+            previewShell.animate().cancel()
+            previewShell.scaleX = 0.965f
+            previewShell.scaleY = 0.965f
+            previewShell.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(OvershootInterpolator(1.35f))
+                .start()
+        }
 
         fun renderPreview() {
             previewContentWrap.removeAllViews()
@@ -245,12 +310,12 @@ class GridSettingsOverlay(
 
             // Mini Search Pill + Dock
             previewDockWrap.addView(TextView(activity).apply {
-                text = "🔍 Cari"
+                text = "Cari"
                 textSize = 8f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 background = roundBg("#47FFFFFF", 10f, "#4DFFFFFF")
-                setPadding(px(8), px(2), px(8), px(2))
+                setPadding(px(10), px(2), px(10), px(2))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -317,12 +382,14 @@ class GridSettingsOverlay(
             card1.addView(segmentedRow(listOf(4, 5, 6), draftCols, { "$it" }) { v ->
                 draftCols = v
                 renderPreview()
+                bouncePreview()
                 buildControls()
             })
             card1.addView(sectionLabel("Rows", topPad = 12))
             card1.addView(segmentedRow(listOf(4, 5, 6, 7, 8), draftRows, { "$it" }) { v ->
                 draftRows = v
                 renderPreview()
+                bouncePreview()
                 buildControls()
             })
             controls.addView(card1)
@@ -364,13 +431,14 @@ class GridSettingsOverlay(
                 ) { v ->
                     draftAlign = v
                     renderPreview()
+                    bouncePreview()
                     buildControls()
                 }
             )
             controls.addView(card2)
 
             // Apply & Batal
-            controls.addView(TextView(activity).apply {
+            val applyBtn = TextView(activity).apply {
                 text = "Apply"
                 setTextColor(Color.WHITE)
                 textSize = 15f
@@ -391,9 +459,11 @@ class GridSettingsOverlay(
                     dismiss()
                     onApplied()
                 }
-            })
+            }
+            attachBounce(applyBtn, 0.96f)
+            controls.addView(applyBtn)
 
-            controls.addView(TextView(activity).apply {
+            val cancelBtn = TextView(activity).apply {
                 text = "Batal"
                 setTextColor(Color.parseColor("#FF0A84FF"))
                 textSize = 15f
@@ -401,7 +471,9 @@ class GridSettingsOverlay(
                 gravity = Gravity.CENTER
                 setPadding(0, px(8), 0, px(8))
                 setOnClickListener { dismiss() }
-            })
+            }
+            attachBounce(cancelBtn, 0.94f)
+            controls.addView(cancelBtn)
         }
 
         resetBtn.setOnClickListener {
@@ -412,6 +484,7 @@ class GridSettingsOverlay(
             draftBottom = 0
             draftAlign = 0
             renderPreview()
+            bouncePreview()
             buildControls()
         }
 
@@ -427,7 +500,23 @@ class GridSettingsOverlay(
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
         activeView = root
-        root.animate().alpha(1f).setDuration(180).start()
+        activePage = page
+
+        val travel = activity.resources.displayMetrics.heightPixels * 0.16f
+        page.translationY = travel
+        page.alpha = 0f
+
+        root.animate()
+            .alpha(1f)
+            .setDuration(240)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        page.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(320)
+            .setInterpolator(iosSpring)
+            .start()
     }
 
     private fun wallpaperPreviewDrawable(): GradientDrawable {
@@ -465,7 +554,7 @@ class GridSettingsOverlay(
         }
         for (opt in options) {
             val active = opt == selected
-            wrap.addView(TextView(activity).apply {
+            val btn = TextView(activity).apply {
                 text = labelOf(opt)
                 setTextColor(if (active) Color.WHITE else Color.parseColor("#99FFFFFF"))
                 textSize = 14f
@@ -475,7 +564,9 @@ class GridSettingsOverlay(
                 setPadding(0, px(9), 0, px(9))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { onSelect(opt) }
-            })
+            }
+            attachBounce(btn, 0.94f)
+            wrap.addView(btn)
         }
         return wrap
     }
