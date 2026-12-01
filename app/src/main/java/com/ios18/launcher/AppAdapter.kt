@@ -1,5 +1,7 @@
 package com.ios18.launcher
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -15,14 +17,18 @@ class AppAdapter(
     private var apps: List<AppModel>,
     private val prefs: LauncherPrefs,
     private val onAppClick: (AppModel) -> Unit,
-    private val onAppLongClick: (AppModel) -> Unit = {},
-    private val showLabels: Boolean = true
+    private val onAppLongClick: (AppModel, View) -> Unit = { _, _ -> },
+    private val showLabels: Boolean = true,
+    private val editMode: Boolean = false,
+    private val onRemoveClick: (AppModel) -> Unit = {}
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
     class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val cardIcon: CardView = view.findViewById(R.id.cardIcon)
         val imgIcon: ImageView = view.findViewById(R.id.imgIcon)
         val txtLabel: TextView = view.findViewById(R.id.txtLabel)
+        val badge: TextView = view.findViewById(R.id.badgeRemove)
+        var wiggle: ObjectAnimator? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
@@ -69,11 +75,40 @@ class AppAdapter(
             }
         }
 
-        holder.itemView.setOnClickListener { onAppClick(app) }
+        // Mode edit: badge minus + ikon bergoyang (dimatikan di grafik Low supaya hemat baterai).
+        stopWiggle(holder)
+        if (editMode) {
+            holder.badge.visibility = View.VISIBLE
+            holder.badge.setOnClickListener { onRemoveClick(app) }
+            if (prefs.graphicsQuality > 0) {
+                holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, View.ROTATION, -1.6f, 1.6f).apply {
+                    duration = 110L + (position % 4) * 18L
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    start()
+                }
+            }
+        } else {
+            holder.badge.visibility = View.GONE
+            holder.badge.setOnClickListener(null)
+        }
+
+        holder.itemView.setOnClickListener { if (!editMode) onAppClick(app) }
         holder.itemView.setOnLongClickListener {
-            onAppLongClick(app)
+            if (!editMode) onAppLongClick(app, holder.itemView)
             true
         }
+    }
+
+    override fun onViewRecycled(holder: AppViewHolder) {
+        stopWiggle(holder)
+        super.onViewRecycled(holder)
+    }
+
+    private fun stopWiggle(holder: AppViewHolder) {
+        holder.wiggle?.cancel()
+        holder.wiggle = null
+        holder.itemView.rotation = 0f
     }
 
     override fun getItemCount(): Int = apps.size
