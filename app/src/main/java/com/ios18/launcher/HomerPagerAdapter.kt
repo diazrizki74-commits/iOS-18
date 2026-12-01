@@ -65,10 +65,10 @@ class HomePagerAdapter(
             overScrollMode = View.OVER_SCROLL_NEVER
             clipToPadding = false
             setPadding(
-                (12 * density).toInt(),
-                (6 * density).toInt(),
-                (12 * density).toInt(),
-                (165 * density).toInt()
+                (prefs.gridMarginSides * density).toInt(),
+                (prefs.gridMarginTop * density).toInt(),
+                (prefs.gridMarginSides * density).toInt(),
+                ((150 + prefs.gridMarginBottom + prefs.searchPillHeightOffset) * density).toInt()
             )
         }
         return PageHolder(rv)
@@ -82,6 +82,12 @@ class HomePagerAdapter(
         if (holder !is PageHolder) return
 
         val rv = holder.recycler
+        val density = rv.context.resources.displayMetrics.density
+        val baseSide = (prefs.gridMarginSides * density).toInt()
+        val baseTop = (prefs.gridMarginTop * density).toInt()
+        val baseBottom = ((150 + prefs.gridMarginBottom + prefs.searchPillHeightOffset) * density).toInt()
+        rv.setPadding(baseSide, baseTop, baseSide, baseBottom)
+
         val cols = spanCount()
         val cells = buildCellsForPage(position, pages[position], cols).toMutableList()
 
@@ -125,6 +131,22 @@ class HomePagerAdapter(
         }
         rv.layoutManager = gm
         rv.adapter = gridAdapter
+
+        // Terapkan Vertical position (0 = Top, 1 = Center, 2 = Bottom)
+        if (prefs.gridVerticalAlign != 0) {
+            rv.post {
+                val childCount = rv.childCount
+                if (childCount > 0 && rv.height > 0) {
+                    val contentBottom = rv.getChildAt(childCount - 1).bottom
+                    val contentTop = rv.getChildAt(0).top
+                    val contentHeight = (contentBottom - contentTop).coerceAtLeast(0)
+                    val available = (rv.height - baseTop - baseBottom).coerceAtLeast(0)
+                    val extra = (available - contentHeight).coerceAtLeast(0)
+                    val topOffset = if (prefs.gridVerticalAlign == 1) extra / 2 else extra
+                    rv.setPadding(baseSide, baseTop + topOffset, baseSide, baseBottom)
+                }
+            }
+        }
 
         (rv.tag as? ItemTouchHelper)?.attachToRecyclerView(null)
         val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
@@ -206,7 +228,8 @@ class HomePagerAdapter(
                     prefs.showClockWidget || prefs.showCalendarWidget ||
                     prefs.showToolsWidget || prefs.showMusicWidget
                 )
-            val targetAppSlots = if (hasWidget) cols * 3 else cols * 5
+            val widgetRows = if (hasWidget) (if (prefs.showMusicWidget) 3 else 2) else 0
+            val targetAppSlots = cols * (prefs.gridRows - widgetRows).coerceAtLeast(1)
             var usedAppSlots = 0
             for (app in apps) {
                 usedAppSlots += when (prefs.getIconSizeType(app.packageName)) {
