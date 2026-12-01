@@ -46,8 +46,8 @@ class SpotlightOverlay(
     private val suggestions: () -> List<AppModel>,
     private val onLaunch: (AppModel) -> Unit
 ) {
-    private val dp = activity.resources.displayMetrics.density
 
+    private val dp = activity.resources.displayMetrics.density
     private val root = FrameLayout(activity)
     private val content = LinearLayout(activity)
     private val searchBar = LinearLayout(activity)
@@ -57,7 +57,6 @@ class SpotlightOverlay(
     private var expanded = false
     private var query = ""
     private var currentPad = 0
-
     var isShowing = false
         private set
 
@@ -65,7 +64,6 @@ class SpotlightOverlay(
         activity,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
-
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 hide()
                 return true
@@ -113,7 +111,7 @@ class SpotlightOverlay(
         // Kolom pencarian
         searchBar.orientation = LinearLayout.HORIZONTAL
         searchBar.gravity = Gravity.CENTER_VERTICAL
-        searchBar.background = pill(Color.parseColor("#B32F6BE0"), 24)
+        searchBar.background = pill(Color.parseColor("#47FFFFFF"), 24)
         searchBar.isClickable = true
 
         val icon = ImageView(activity).apply {
@@ -211,11 +209,9 @@ class SpotlightOverlay(
     fun hide(animate: Boolean = true) {
         if (!isShowing) return
         isShowing = false
-
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(searchField.windowToken, 0)
         searchField.clearFocus()
-
         if (root.viewTreeObserver.isAlive) {
             root.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
         }
@@ -273,7 +269,7 @@ class SpotlightOverlay(
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            background = pill(Color.parseColor("#992F6BE0"), 22)
+            background = pill(Color.parseColor("#3DFFFFFF"), 22)
             setPadding(px(12), px(10), px(12), px(8))
             layoutParams = cardParams()
         }
@@ -322,12 +318,10 @@ class SpotlightOverlay(
     private fun appCell(app: AppModel): View {
         val v = LayoutInflater.from(activity).inflate(R.layout.item_app, null, false)
         v.layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-
         val card = v.findViewById<CardView>(R.id.cardIcon)
         val img = v.findViewById<ImageView>(R.id.imgIcon)
         val label = v.findViewById<TextView>(R.id.txtLabel)
         v.findViewById<View>(R.id.btnRemove).visibility = View.GONE
-
         label.text = app.label
         label.visibility = View.VISIBLE
         img.setImageDrawable(app.icon)
@@ -358,7 +352,7 @@ class SpotlightOverlay(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
-            background = pill(Color.parseColor("#CC2F6BE0"), 22)
+            background = pill(Color.parseColor("#47FFFFFF"), 22)
             setPadding(px(16), px(14), px(16), px(14))
             layoutParams = cardParams()
             setOnClickListener { openWeb(q) }
@@ -402,6 +396,7 @@ class SpotlightOverlay(
     private fun pill(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
+            setStroke(px(1).coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
             cornerRadius = radiusDp * dp
         }
 }
