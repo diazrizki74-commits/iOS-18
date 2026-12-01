@@ -59,12 +59,31 @@
         android:layout_marginBottom="26dp"
         android:orientation="vertical">
 
-        <LinearLayout
-            android:id="@+id/pageDots"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:gravity="center"
-            android:orientation="horizontal" />
+            android:layout_height="32dp">
+
+            <LinearLayout
+                android:id="@+id/pageDots"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/searchPill"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_gravity="center"
+                android:drawablePadding="6dp"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="Cari"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </FrameLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/dockRecycler"
