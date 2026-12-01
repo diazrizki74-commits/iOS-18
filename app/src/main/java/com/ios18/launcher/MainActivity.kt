@@ -16,12 +16,12 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnQuickAdd: TextView
     private lateinit var spotlight: SpotlightOverlay
     private lateinit var editSheets: HomeEditSheets
+    private lateinit var settingsOverlay: SettingsAndWallpaperOverlay
 
     private lateinit var topEditBar: View
     private lateinit var btnCancel: TextView
@@ -100,11 +101,13 @@ class MainActivity : AppCompatActivity() {
 
         hideSystemBarsKeepCustomStatusBar()
         initViews()
+        applyWallpaperBackground()
         loadInstalledApps()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    settingsOverlay.isShowing -> settingsOverlay.dismiss()
                     editSheets.isShowing -> editSheets.dismiss()
                     spotlight.isShowing -> spotlight.hide()
                     editMode -> setEditMode(false)
@@ -140,11 +143,37 @@ class MainActivity : AppCompatActivity() {
     private fun isLandscape(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // ---------- Wallpaper background ----------
+
+    private fun applyWallpaperBackground() {
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) ?: return
+        when (prefs.wallpaperPreset) {
+            1 -> rootView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#1D4ED8"), Color.parseColor("#38BDF8"))
+            )
+            2 -> rootView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#7C2D12"), Color.parseColor("#EC4899"))
+            )
+            3 -> rootView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#090D16"), Color.parseColor("#312E81"))
+            )
+            4 -> rootView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#065F46"), Color.parseColor("#0284C7"))
+            )
+            else -> rootView.setBackgroundColor(Color.TRANSPARENT)
+        }
+    }
+
     // ---------- Swipe turun buka pencarian ----------
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (::spotlight.isInitialized && !spotlight.isShowing && !editMode &&
-            (!::editSheets.isInitialized || !editSheets.isShowing)
+            (!::editSheets.isInitialized || !editSheets.isShowing) &&
+            (!::settingsOverlay.isInitialized || !settingsOverlay.isShowing)
         ) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -232,17 +261,19 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.editBtnWallpaper).setOnClickListener {
             editSheets.dismiss()
-            startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+            settingsOverlay.showWallpaperCarousel()
         }
         findViewById<View>(R.id.editBtnHome).setOnClickListener {
+            settingsOverlay.dismiss()
             editSheets.showHomeFloatingMenu()
         }
         findViewById<View>(R.id.editBtnWidget).setOnClickListener {
+            settingsOverlay.dismiss()
             editSheets.showWidgetBottomSheet()
         }
         findViewById<View>(R.id.editBtnSettings).setOnClickListener {
             editSheets.dismiss()
-            showCustomizationDialog()
+            settingsOverlay.showSettings()
         }
     }
 
@@ -284,6 +315,46 @@ class MainActivity : AppCompatActivity() {
             },
             onRebuildHome = { rebuildHome() },
             onRefreshAppearance = {
+                pagerAdapter.refresh()
+                dockAdapter.notifyDataSetChanged()
+                refreshLibrary()
+            }
+        )
+
+        settingsOverlay = SettingsAndWallpaperOverlay(
+            activity = this,
+            prefs = prefs,
+            getLibMode = { libMode },
+            getLibSuggest = { libShowSuggest },
+            getLibNew = { libShowNew },
+            onToggleLibMode = {
+                libMode = if (libMode == 0) 1 else 0
+                saveLibPrefs()
+                refreshLibrary()
+            },
+            onToggleLibSuggest = {
+                libShowSuggest = !libShowSuggest
+                saveLibPrefs()
+                refreshLibrary()
+            },
+            onToggleLibNew = {
+                libShowNew = !libShowNew
+                saveLibPrefs()
+                refreshLibrary()
+            },
+            onResetHiddenApps = {
+                layoutPrefs.edit().remove("hidden").apply()
+                rebuildHome()
+            },
+            onOpenHomeMenu = { editSheets.showHomeFloatingMenu() },
+            onOpenWidgets = { editSheets.showWidgetBottomSheet() },
+            onOpenSystemWallpaper = {
+                prefs.wallpaperPreset = 0
+                applyWallpaperBackground()
+                startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+            },
+            onApplyWallpaper = { applyWallpaperBackground() },
+            onRefreshAll = {
                 pagerAdapter.refresh()
                 dockAdapter.notifyDataSetChanged()
                 refreshLibrary()
@@ -635,6 +706,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setEditMode(on: Boolean) {
         if (!on && ::editSheets.isInitialized) editSheets.dismiss()
+        if (!on && ::settingsOverlay.isInitialized) settingsOverlay.dismiss()
         editMode = on
         pagerAdapter.editMode = on
         pagerAdapter.refresh()
@@ -764,55 +836,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCustomizationDialog() {
-        val options = arrayOf(
-            "Ikon iOS 18: Mode Light",
-            "Ikon iOS 18: Mode Dark",
-            "Ikon iOS 18: Mode Tinted (Biru/Ungu/Hijau)",
-            "Ukuran Ikon: Toggle Besar / Standar",
-            "Ganti Wallpaper HP",
-            "Tampilkan lagi semua app di Home",
-            "Pustaka: ganti tampilan (Kategori / Daftar A-Z)",
-            "Pustaka: tampil/sembunyi \"Saran\"",
-            "Pustaka: tampil/sembunyi \"Baru Ditambahkan\""
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Kustomisasi Launcher")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> prefs.iconThemeMode = 0
-                    1 -> prefs.iconThemeMode = 1
-                    2 -> {
-                        prefs.iconThemeMode = 2
-                        val colors = arrayOf("#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24")
-                        prefs.tintColor = Color.parseColor(colors.random())
-                    }
-                    3 -> prefs.isLargeIcons = !prefs.isLargeIcons
-                    4 -> startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
-                    5 -> {
-                        layoutPrefs.edit().remove("hidden").apply()
-                        rebuildHome()
-                    }
-                    6 -> {
-                        libMode = if (libMode == 0) 1 else 0
-                        saveLibPrefs()
-                    }
-                    7 -> {
-                        libShowSuggest = !libShowSuggest
-                        saveLibPrefs()
-                    }
-                    8 -> {
-                        libShowNew = !libShowNew
-                        saveLibPrefs()
-                    }
-                }
-                pagerAdapter.refresh()
-                dockAdapter.notifyDataSetChanged()
-                refreshLibrary()
-            }
-            .show()
-    }
-
     override fun onResume() {
         super.onResume()
         hideSystemBarsKeepCustomStatusBar()
@@ -827,6 +850,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (::settingsOverlay.isInitialized) settingsOverlay.dismiss()
         if (::editSheets.isInitialized) editSheets.dismiss()
         if (::spotlight.isInitialized && spotlight.isShowing) spotlight.hide(false)
     }
