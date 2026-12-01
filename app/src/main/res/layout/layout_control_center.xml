@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/controlCenterOverlay"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#D90B0D14"
+    android:clickable="true"
+    android:focusable="true"
+    android:padding="24dp"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="Control Center iOS 18"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <!-- Tombol Bulat Khas iOS 18 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/ccWifi"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_margin="6dp"
+                android:backgroundTint="#0A84FF"
+                android:text="Wi-Fi"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/ccBluetooth"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_margin="6dp"
+                android:backgroundTint="#0A84FF"
+                android:text="BT"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/ccFlashlight"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_margin="6dp"
+                android:backgroundTint="#2C2C2E"
+                android:text="Senter"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/ccSettings"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_margin="6dp"
+                android:backgroundTint="#2C2C2E"
+                android:text="Tema"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Slider Kecerahan -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Kecerahan Layar"
+            android:textColor="#AEAEB2"
+            android:textSize="12sp" />
+
+        <SeekBar
+            android:id="@+id/seekBrightness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progress="75" />
+    </LinearLayout>
+</FrameLayout>
