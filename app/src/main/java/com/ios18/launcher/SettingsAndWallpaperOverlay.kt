@@ -1,5 +1,7 @@
 package com.ios18.launcher
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
@@ -14,8 +16,12 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -53,6 +59,7 @@ class SettingsAndWallpaperOverlay(
 ) {
 
     private val dp = activity.resources.displayMetrics.density
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
     private var activeView: View? = null
 
     val isShowing: Boolean
@@ -61,9 +68,17 @@ class SettingsAndWallpaperOverlay(
     fun dismiss() {
         val v = activeView ?: return
         activeView = null
-        v.animate().alpha(0f).setDuration(150).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+        val travel = activity.resources.displayMetrics.heightPixels * 0.12f
+        v.animate().cancel()
+        v.animate()
+            .translationY(travel)
+            .alpha(0f)
+            .setDuration(220)
+            .setInterpolator(iosSpring)
+            .withEndAction {
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
     }
 
     private fun px(v: Int): Int = (v * dp).toInt()
@@ -81,12 +96,40 @@ class SettingsAndWallpaperOverlay(
         }
     }
 
+    private fun attachBounce(target: View, pressedScale: Float = 0.96f) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(90)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(220)
+                        .setInterpolator(OvershootInterpolator(1.3f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
     private fun attachOverlay(bgHex: String): FrameLayout {
         dismiss()
         val host = activity.findViewById<ViewGroup>(android.R.id.content)
+        val travel = activity.resources.displayMetrics.heightPixels * 0.14f
         val root = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor(bgHex))
             alpha = 0f
+            translationY = travel
             isClickable = true
         }
         host.addView(
@@ -97,28 +140,72 @@ class SettingsAndWallpaperOverlay(
             )
         )
         activeView = root
-        root.animate().alpha(1f).setDuration(170).start()
+        root.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(320)
+            .setInterpolator(iosSpring)
+            .start()
         return root
     }
 
-    private fun iosSwitch(checked: Boolean): FrameLayout {
-        val wrap = FrameLayout(activity).apply {
-            background = roundBg(if (checked) "#FF34C759" else "#FFE9E9EB", 15f)
-            layoutParams = LinearLayout.LayoutParams(px(50), px(30))
-            setPadding(px(2), px(2), px(2), px(2))
+    private inner class IosSwitchView(initialChecked: Boolean) : FrameLayout(activity) {
+        private var checked = initialChecked
+        private var currentTrackColor = Color.parseColor(if (initialChecked) "#FF34C759" else "#FFE9E9EB")
+        private val trackDrawable = GradientDrawable().apply {
+            cornerRadius = 15f * dp
+            setColor(currentTrackColor)
         }
-        val thumb = View(activity).apply {
+        private val thumb = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.WHITE)
             }
             elevation = 2f * dp
-            layoutParams = FrameLayout.LayoutParams(px(26), px(26)).apply {
-                gravity = if (checked) Gravity.END else Gravity.START
+            layoutParams = LayoutParams(px(26), px(26)).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            }
+            translationX = if (initialChecked) px(20).toFloat() else 0f
+        }
+        private var trackAnimator: ValueAnimator? = null
+
+        init {
+            background = trackDrawable
+            layoutParams = LinearLayout.LayoutParams(px(50), px(30))
+            setPadding(px(2), px(2), px(2), px(2))
+            addView(thumb)
+        }
+
+        fun setChecked(newChecked: Boolean, animate: Boolean) {
+            if (checked == newChecked) return
+            checked = newChecked
+            val targetX = if (newChecked) px(20).toFloat() else 0f
+            val targetColor = Color.parseColor(if (newChecked) "#FF34C759" else "#FFE9E9EB")
+
+            thumb.animate().cancel()
+            trackAnimator?.cancel()
+
+            if (animate) {
+                thumb.animate()
+                    .translationX(targetX)
+                    .setDuration(240)
+                    .setInterpolator(iosSpring)
+                    .start()
+                trackAnimator = ValueAnimator.ofObject(ArgbEvaluator(), currentTrackColor, targetColor).apply {
+                    duration = 220
+                    addUpdateListener { anim ->
+                        val c = anim.animatedValue as Int
+                        currentTrackColor = c
+                        trackDrawable.setColor(c)
+                    }
+                    start()
+                }
+            } else {
+                thumb.translationX = targetX
+                currentTrackColor = targetColor
+                trackDrawable.setColor(targetColor)
             }
         }
-        wrap.addView(thumb)
-        return wrap
     }
 
     private data class WallpaperPreset(
@@ -144,8 +231,8 @@ class SettingsAndWallpaperOverlay(
         val iconBg: String,
         val iconType: String,
         val title: String,
-        val valueText: String? = null,
-        val toggle: Boolean? = null,
+        val valueProvider: (() -> String)? = null,
+        val toggleProvider: (() -> Boolean)? = null,
         val onClick: () -> Unit
     )
 
@@ -162,13 +249,15 @@ class SettingsAndWallpaperOverlay(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, px(4))
         }
-        topBar.addView(TextView(activity).apply {
+        val backHome = TextView(activity).apply {
             text = "‹ Home"
             setTextColor(Color.parseColor("#FF007AFF"))
             textSize = 17f
             setPadding(0, px(4), px(12), px(4))
             setOnClickListener { dismiss() }
-        })
+        }
+        attachBounce(backHome, 0.92f)
+        topBar.addView(backHome)
         page.addView(topBar)
 
         // Large Bold Title "Pengaturan"
@@ -216,57 +305,84 @@ class SettingsAndWallpaperOverlay(
         page.addView(scroll)
         root.addView(page)
 
-        fun buildGroups(): List<List<SettingItem>> {
-            val pillLabel = when (prefs.searchPillSize) {
-                0 -> "Kecil"
-                2 -> "Besar"
-                else -> "Sedang"
-            }
-            val iconModeLabel = when (prefs.iconThemeMode) {
-                1 -> "Dark"
-                2 -> "Tinted"
-                else -> "Light"
-            }
-
+        val groups: List<List<SettingItem>> = run {
             val group1 = listOf(
-                SettingItem("#5856D6", "island", "Dynamic Island", toggle = prefs.showDynamicIsland) {
+                SettingItem("#5856D6", "island", "Dynamic Island", toggleProvider = { prefs.showDynamicIsland }) {
                     prefs.showDynamicIsland = !prefs.showDynamicIsland
                     onRefreshAll()
                 },
-                SettingItem("#007AFF", "signal", "Bilah Status", toggle = prefs.showStatusBar) {
+                SettingItem("#007AFF", "signal", "Bilah Status", toggleProvider = { prefs.showStatusBar }) {
                     prefs.showStatusBar = !prefs.showStatusBar
                     onRefreshAll()
                 },
                 SettingItem("#34C759", "cloud", "Backup & Restore") {
                     Toast.makeText(activity, "Konfigurasi tersimpan di perangkat", Toast.LENGTH_SHORT).show()
                 },
-                SettingItem("#007AFF", "globe", "Bahasa", if (prefs.appLanguage == "en") "English" else "Indonesia") {
+                SettingItem(
+                    "#007AFF",
+                    "globe",
+                    "Bahasa",
+                    valueProvider = { if (prefs.appLanguage == "en") "English" else "Indonesia" }
+                ) {
                     prefs.appLanguage = if (prefs.appLanguage == "id") "en" else "id"
                     onRefreshAll()
                 },
-                SettingItem("#32ADE6", "weather", "Weather Widget", toggle = prefs.showWeatherWidget) {
+                SettingItem("#32ADE6", "weather", "Weather Widget", toggleProvider = { prefs.showWeatherWidget }) {
                     prefs.showWeatherWidget = !prefs.showWeatherWidget
                     onRefreshAll()
                 }
             )
 
             val group2 = listOf(
-                SettingItem("#8E8E93", "gear", "Umum & App Library", if (getLibMode() == 0) "Kategori" else "A-Z") {
+                SettingItem(
+                    "#8E8E93",
+                    "gear",
+                    "Umum & App Library",
+                    valueProvider = { if (getLibMode() == 0) "Kategori" else "A-Z" }
+                ) {
                     onToggleLibMode()
                 },
-                SettingItem("#5856D6", "grid", "Kisi layar", "${prefs.gridColumns}×${prefs.gridRows}") {
+                SettingItem(
+                    "#5856D6",
+                    "grid",
+                    "Kisi layar",
+                    valueProvider = { "${prefs.gridColumns}×${prefs.gridRows}" }
+                ) {
                     dismiss()
                     onOpenGridSettings()
                 },
-                SettingItem("#30B0C7", "search", "Search Pill", "${prefs.searchPillHeightOffset}dp • $pillLabel") {
+                SettingItem(
+                    "#30B0C7",
+                    "search",
+                    "Search Pill",
+                    valueProvider = {
+                        val pillLabel = when (prefs.searchPillSize) {
+                            0 -> "Kecil"
+                            2 -> "Besar"
+                            else -> "Sedang"
+                        }
+                        "${prefs.searchPillHeightOffset}dp • $pillLabel"
+                    }
+                ) {
                     dismiss()
                     onOpenSearchPillSettings()
                 },
-                SettingItem("#007AFF", "brush", "Ikon & Tampilan", iconModeLabel) {
+                SettingItem(
+                    "#007AFF",
+                    "brush",
+                    "Ikon & Tampilan",
+                    valueProvider = {
+                        when (prefs.iconThemeMode) {
+                            1 -> "Dark"
+                            2 -> "Tinted"
+                            else -> "Light"
+                        }
+                    }
+                ) {
                     dismiss()
                     onOpenHomeMenu()
                 },
-                SettingItem("#FF2D55", "palette", "Warna dinamis", toggle = prefs.dynamicColors) {
+                SettingItem("#FF2D55", "palette", "Warna dinamis", toggleProvider = { prefs.dynamicColors }) {
                     prefs.dynamicColors = !prefs.dynamicColors
                     prefs.iconThemeMode = if (prefs.dynamicColors) 2 else 0
                     if (prefs.dynamicColors) {
@@ -275,14 +391,19 @@ class SettingsAndWallpaperOverlay(
                     }
                     onRefreshAll()
                 },
-                SettingItem("#AF52DE", "wallpaper", "Wallpaper & Gaya", presets.getOrNull(prefs.wallpaperPreset)?.name ?: "Wallpaper") {
+                SettingItem(
+                    "#AF52DE",
+                    "wallpaper",
+                    "Wallpaper & Gaya",
+                    valueProvider = { presets.getOrNull(prefs.wallpaperPreset)?.name ?: "Wallpaper" }
+                ) {
                     showWallpaperCarousel()
                 },
                 SettingItem("#FF9500", "widget", "Widget") {
                     dismiss()
                     onOpenWidgets()
                 },
-                SettingItem("#5AC8FA", "sparkle", "Library Suggestions", toggle = getLibSuggest()) {
+                SettingItem("#5AC8FA", "sparkle", "Library Suggestions", toggleProvider = { getLibSuggest() }) {
                     onToggleLibSuggest()
                 },
                 SettingItem("#8E8E93", "reset", "Reset Hidden Apps") {
@@ -290,12 +411,14 @@ class SettingsAndWallpaperOverlay(
                     Toast.makeText(activity, "Semua aplikasi ditampilkan kembali", Toast.LENGTH_SHORT).show()
                 }
             )
-
-            return listOf(group1, group2)
+            listOf(group1, group2)
         }
+
+        val valueBinders = mutableListOf<Pair<TextView, () -> String>>()
 
         fun renderList(q: String) {
             content.removeAllViews()
+            valueBinders.clear()
             val query = q.trim().lowercase()
 
             // Hero Card (tampil jika tidak sedang mencari)
@@ -311,6 +434,7 @@ class SettingsAndWallpaperOverlay(
                     ).apply { bottomMargin = px(18) }
                     setOnClickListener { showWallpaperCarousel() }
                 }
+                attachBounce(hero, 0.97f)
 
                 val emblem = FrameLayout(activity).apply {
                     background = GradientDrawable(
@@ -366,11 +490,12 @@ class SettingsAndWallpaperOverlay(
                 content.addView(hero)
             }
 
-            for (group in buildGroups()) {
+            for (group in groups) {
                 val filtered = group.filter {
+                    val vTxt = it.valueProvider?.invoke()
                     query.isEmpty() ||
                         it.title.lowercase().contains(query) ||
-                        (it.valueText?.lowercase()?.contains(query) == true)
+                        (vTxt?.lowercase()?.contains(query) == true)
                 }
                 if (filtered.isEmpty()) continue
 
@@ -384,6 +509,10 @@ class SettingsAndWallpaperOverlay(
                 }
 
                 filtered.forEachIndexed { idx, item ->
+                    val switchView = item.toggleProvider?.let { provider ->
+                        IosSwitchView(provider())
+                    }
+
                     val row = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -391,10 +520,14 @@ class SettingsAndWallpaperOverlay(
                         setOnClickListener {
                             item.onClick()
                             if (activeView == root) {
-                                renderList(searchInput.text?.toString() ?: "")
+                                switchView?.setChecked(item.toggleProvider?.invoke() == true, true)
+                                for ((tv, vp) in valueBinders) {
+                                    tv.text = vp()
+                                }
                             }
                         }
                     }
+                    attachBounce(row, 0.98f)
 
                     // iOS Rounded Square Badge + Custom Vector Drawable (NO EMOJI)
                     val iconBox = FrameLayout(activity).apply {
@@ -419,16 +552,19 @@ class SettingsAndWallpaperOverlay(
                             .apply { marginStart = px(14) }
                     })
 
-                    if (item.toggle != null) {
-                        row.addView(iosSwitch(item.toggle))
+                    if (switchView != null) {
+                        row.addView(switchView)
                     } else {
-                        if (item.valueText != null) {
-                            row.addView(TextView(activity).apply {
-                                text = item.valueText
+                        val valueProvider = item.valueProvider
+                        if (valueProvider != null) {
+                            val valView = TextView(activity).apply {
+                                text = valueProvider()
                                 setTextColor(Color.parseColor("#FF8E8E93"))
                                 textSize = 15f
                                 setPadding(0, 0, px(6), 0)
-                            })
+                            }
+                            valueBinders.add(valView to valueProvider)
+                            row.addView(valView)
                         }
                         row.addView(TextView(activity).apply {
                             text = "›"
@@ -657,6 +793,8 @@ class SettingsAndWallpaperOverlay(
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
             setOnClickListener { dismiss() }
         }
+        attachBounce(backBtn, 0.90f)
+
         val headerTexts = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
@@ -687,6 +825,8 @@ class SettingsAndWallpaperOverlay(
                 onOpenSystemWallpaper()
             }
         }
+        attachBounce(sysBtn, 0.90f)
+
         topBar.addView(backBtn)
         topBar.addView(headerTexts)
         topBar.addView(sysBtn)
@@ -728,6 +868,7 @@ class SettingsAndWallpaperOverlay(
                 it.topMargin = px(14)
             }
         }
+        attachBounce(customizeBtn, 0.93f)
 
         val applyBtn = TextView(activity).apply {
             textSize = 14f
@@ -738,6 +879,7 @@ class SettingsAndWallpaperOverlay(
                 it.topMargin = px(10)
             }
         }
+        attachBounce(applyBtn, 0.93f)
 
         fun updateActionButtons(pos: Int) {
             if (pos >= presets.size) {
@@ -795,6 +937,7 @@ class SettingsAndWallpaperOverlay(
                             onOpenSystemWallpaper()
                         }
                     }
+                    attachBounce(plus, 0.90f)
                     box.addView(plus)
                     return
                 }
