@@ -35,13 +35,14 @@ class HomePagerAdapter(
 
     override fun onBindViewHolder(holder: PageHolder, position: Int) {
         val rv = holder.recycler
+        val isLibrary = position == pages.lastIndex && pages.size > 1
         rv.layoutManager = GridLayoutManager(rv.context, spanCount())
         rv.adapter = AppAdapter(
             apps = pages[position],
             prefs = prefs,
             onAppClick = { app, _ -> onAppClick(app) },
             onAppLongClick = onAppLongClick,
-            editMode = editMode,
+            editMode = editMode && !isLibrary,
             onRemoveClick = onRemoveClick
         )
         rv.setOnLongClickListener {
