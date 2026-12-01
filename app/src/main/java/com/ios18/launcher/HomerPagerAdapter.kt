@@ -5,10 +5,6 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
-/**
- * Adapter untuk ViewPager2 homescreen: satu halaman = satu RecyclerView grid.
- * Halaman terakhir sengaja kosong: menggesernya membuka App Library.
- */
 class HomePagerAdapter(
     private var pages: List<List<AppModel>>,
     private val prefs: LauncherPrefs,
@@ -21,7 +17,6 @@ class HomePagerAdapter(
 
     class PageHolder(val recycler: RecyclerView) : RecyclerView.ViewHolder(recycler)
 
-    /** true = tampilkan badge minus + ikon bergoyang. Setelah diubah, panggil [refresh]. */
     var editMode: Boolean = false
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
@@ -44,12 +39,11 @@ class HomePagerAdapter(
         rv.adapter = AppAdapter(
             apps = pages[position],
             prefs = prefs,
-            onAppClick = onAppClick,
+            onAppClick = { app, _ -> onAppClick(app) },
             onAppLongClick = onAppLongClick,
             editMode = editMode,
             onRemoveClick = onRemoveClick
         )
-        // Tahan lama di area kosong -> mode edit layar utama.
         rv.setOnLongClickListener {
             onBackgroundLongClick()
             true
