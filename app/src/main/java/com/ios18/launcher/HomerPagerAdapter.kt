@@ -12,9 +12,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.LinearInterpolator
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -33,7 +36,7 @@ class HomePagerAdapter(
     private var pages: List<List<AppModel>>,
     private val prefs: LauncherPrefs,
     private val spanCount: () -> Int,
-    private val onAppClick: (AppModel) -> Unit,
+    private val onAppClick: (AppModel, View) -> Unit,
     private val onAppLongClick: (AppModel, View) -> Unit,
     private val onRemoveClick: (AppModel) -> Unit,
     private val onBackgroundLongClick: () -> Unit,
@@ -168,7 +171,14 @@ class HomePagerAdapter(
                     rv.parent?.requestDisallowInterceptTouchEvent(true)
                     (viewHolder as? HomePageGridAdapter.AppHolder)?.wiggle?.cancel()
                     viewHolder.itemView.rotation = 0f
-                    viewHolder.itemView.animate().scaleX(1.13f).scaleY(1.13f).alpha(0.92f).setDuration(120).start()
+                    viewHolder.itemView.animate().cancel()
+                    viewHolder.itemView.animate()
+                        .scaleX(1.14f)
+                        .scaleY(1.14f)
+                        .alpha(0.92f)
+                        .setDuration(150)
+                        .setInterpolator(OvershootInterpolator(1.4f))
+                        .start()
                 }
             }
 
@@ -193,7 +203,14 @@ class HomePagerAdapter(
             override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
                 super.clearView(recyclerView, viewHolder)
                 rv.parent?.requestDisallowInterceptTouchEvent(false)
-                viewHolder.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                viewHolder.itemView.animate().cancel()
+                viewHolder.itemView.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(220)
+                    .setInterpolator(OvershootInterpolator(1.3f))
+                    .start()
                 val reordered = cells.filterIsInstance<HomeCell.App>().map { it.app }
                 onPageReordered(position, reordered)
             }
@@ -271,7 +288,7 @@ private class HomePageGridAdapter(
     private val cells: MutableList<HomeCell>,
     private val prefs: LauncherPrefs,
     private val editMode: Boolean,
-    private val onAppClick: (AppModel) -> Unit,
+    private val onAppClick: (AppModel, View) -> Unit,
     private val onAppLongClick: (AppModel, View) -> Unit,
     private val onRemoveClick: (AppModel) -> Unit,
     private val onBackgroundLongClick: () -> Unit,
@@ -349,6 +366,32 @@ private class HomePageGridAdapter(
         }
     }
 
+    private fun attachBounce(touchView: View, animTarget: View, pressedScale: Float = 0.89f) {
+        touchView.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(95)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(250)
+                        .setInterpolator(OvershootInterpolator(1.45f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
     private fun bindApp(holder: AppHolder, app: AppModel, sizeType: Int, position: Int) {
         holder.txtLabel.text = app.label
         holder.imgIcon.setImageDrawable(app.icon)
@@ -403,31 +446,54 @@ private class HomePageGridAdapter(
         holder.wiggle?.cancel()
         holder.wiggle = null
         holder.itemView.rotation = 0f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        holder.cardIcon.animate().cancel()
+        holder.cardIcon.scaleX = 1f
+        holder.cardIcon.scaleY = 1f
 
         if (editMode) {
+            holder.itemView.setOnTouchListener(null)
             holder.itemView.background = GradientDrawable().apply {
                 setColor(Color.parseColor("#12FFFFFF"))
                 setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#47FFFFFF"))
                 cornerRadius = 18f * density
             }
+            holder.btnRemove.animate().cancel()
             holder.btnRemove.visibility = View.VISIBLE
             (holder.btnRemove as? CardView)?.setCardBackgroundColor(Color.parseColor("#CC48484C"))
             holder.btnRemove.translationX = -24f * density
+            holder.btnRemove.scaleX = 0.5f
+            holder.btnRemove.scaleY = 0.5f
+            holder.btnRemove.alpha = 0f
+            holder.btnRemove.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(200)
+                .setInterpolator(OvershootInterpolator(1.8f))
+                .start()
             holder.btnRemove.setOnClickListener { onRemoveClick(app) }
-            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.4f, 1.4f).apply {
-                duration = 115L + (position % 4) * 12L
+            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.6f, 1.6f).apply {
+                duration = 135L + (position % 4) * 14L
+                startDelay = (position % 5) * 28L
                 repeatCount = ObjectAnimator.INFINITE
                 repeatMode = ObjectAnimator.REVERSE
-                interpolator = LinearInterpolator()
+                interpolator = AccelerateDecelerateInterpolator()
                 start()
             }
         } else {
             holder.itemView.background = null
+            holder.btnRemove.animate().cancel()
+            holder.btnRemove.scaleX = 1f
+            holder.btnRemove.scaleY = 1f
+            holder.btnRemove.alpha = 1f
             holder.btnRemove.visibility = View.GONE
             holder.btnRemove.setOnClickListener(null)
+            attachBounce(holder.itemView, holder.cardIcon, 0.89f)
         }
 
-        holder.itemView.setOnClickListener { onAppClick(app) }
+        holder.itemView.setOnClickListener { onAppClick(app, holder.cardIcon) }
         holder.itemView.setOnLongClickListener {
             if (!editMode) onAppLongClick(app, holder.cardIcon)
             true
@@ -443,6 +509,8 @@ private class HomePageGridAdapter(
         holder.wiggle?.cancel()
         holder.wiggle = null
         holder.container.rotation = 0f
+        holder.container.scaleX = 1f
+        holder.container.scaleY = 1f
 
         val (widgetKey, style, heightDp) = when (cell) {
             is HomeCell.Weather -> Triple("weather", prefs.weatherStyle, 148)
@@ -465,6 +533,12 @@ private class HomePageGridAdapter(
             ).also { it.setMargins(px(5), px(5), px(5), px(7)) }
             setOnClickListener { if (!editMode) handleWidgetClick(ctx, widgetKey) }
             setOnLongClickListener { onBackgroundLongClick(); true }
+        }
+
+        if (!editMode) {
+            attachBounce(card, card, 0.96f)
+        } else {
+            card.setOnTouchListener(null)
         }
 
         when (cell) {
@@ -614,7 +688,7 @@ private class HomePageGridAdapter(
         holder.container.addView(card)
 
         if (editMode) {
-            holder.container.addView(TextView(ctx).apply {
+            val removeBtn = TextView(ctx).apply {
                 text = "–"
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
@@ -628,8 +702,19 @@ private class HomePageGridAdapter(
                 layoutParams = FrameLayout.LayoutParams(px(24), px(24)).also {
                     it.gravity = Gravity.TOP or Gravity.START
                 }
+                scaleX = 0.5f
+                scaleY = 0.5f
+                alpha = 0f
                 setOnClickListener { onWidgetAction("remove:$widgetKey") }
-            })
+            }
+            holder.container.addView(removeBtn)
+            removeBtn.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(200)
+                .setInterpolator(OvershootInterpolator(1.8f))
+                .start()
 
             val arrows = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -644,6 +729,9 @@ private class HomePageGridAdapter(
                     it.marginEnd = px(6)
                     it.topMargin = px(2)
                 }
+                scaleX = 0.7f
+                scaleY = 0.7f
+                alpha = 0f
             }
             arrows.addView(TextView(ctx).apply {
                 text = "‹"
@@ -662,12 +750,20 @@ private class HomePageGridAdapter(
                 setOnClickListener { onWidgetAction("next:$widgetKey") }
             })
             holder.container.addView(arrows)
+            arrows.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(200)
+                .setInterpolator(OvershootInterpolator(1.5f))
+                .start()
 
-            holder.wiggle = ObjectAnimator.ofFloat(holder.container, "rotation", -0.8f, 0.8f).apply {
-                duration = 125L + (position % 3) * 14L
+            holder.wiggle = ObjectAnimator.ofFloat(holder.container, "rotation", -0.9f, 0.9f).apply {
+                duration = 145L + (position % 3) * 15L
+                startDelay = (position % 3) * 32L
                 repeatCount = ObjectAnimator.INFINITE
                 repeatMode = ObjectAnimator.REVERSE
-                interpolator = LinearInterpolator()
+                interpolator = AccelerateDecelerateInterpolator()
                 start()
             }
         }
@@ -700,11 +796,22 @@ private class HomePageGridAdapter(
         if (holder is AppHolder) {
             holder.wiggle?.cancel()
             holder.wiggle = null
+            holder.itemView.setOnTouchListener(null)
+            holder.itemView.animate().cancel()
+            holder.cardIcon.animate().cancel()
+            holder.btnRemove.animate().cancel()
             holder.itemView.rotation = 0f
+            holder.itemView.scaleX = 1f
+            holder.itemView.scaleY = 1f
+            holder.cardIcon.scaleX = 1f
+            holder.cardIcon.scaleY = 1f
         } else if (holder is WidgetHolder) {
             holder.wiggle?.cancel()
             holder.wiggle = null
+            holder.container.animate().cancel()
             holder.container.rotation = 0f
+            holder.container.scaleX = 1f
+            holder.container.scaleY = 1f
         }
         super.onViewRecycled(holder)
     }
