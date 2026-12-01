@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutPrefs: SharedPreferences
     private lateinit var homePager: ViewPager2
     private lateinit var pagerAdapter: HomePagerAdapter
+    private lateinit var dockArea: View
     private lateinit var dockRecycler: RecyclerView
     private lateinit var dockAdapter: AppAdapter
     private lateinit var pageDots: LinearLayout
@@ -102,6 +103,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun initViews() {
         homePager = findViewById(R.id.homePager)
+        dockArea = findViewById(R.id.dockArea)
         dockRecycler = findViewById(R.id.dockRecycler)
         pageDots = findViewById(R.id.pageDots)
         btnDone = findViewById(R.id.btnDone)
@@ -126,13 +128,26 @@ class MainActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) {
                 buildDots(pagerAdapter.itemCount, position)
             }
+
+            // Dock turun + memudar mengikuti gesekan jari menuju App Library
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                val last = pagerAdapter.itemCount - 1
+                val p = when {
+                    last <= 0 -> 0f
+                    position >= last -> 1f
+                    position == last - 1 -> positionOffset
+                    else -> 0f
+                }
+                applyDockProgress(p)
+            }
         })
 
         dockAdapter = AppAdapter(
             apps = dockApps,
             prefs = prefs,
             onAppClick = { app, _ -> if (!editMode) launchApp(app) },
-            onAppLongClick = { _, _ -> setEditMode(true) }
+            onAppLongClick = { _, _ -> setEditMode(true) },
+            showLabels = false
         )
         dockRecycler.layoutManager = GridLayoutManager(this, 4)
         dockRecycler.adapter = dockAdapter
@@ -183,6 +198,21 @@ class MainActivity : AppCompatActivity() {
         recentPager.offscreenPageLimit = 3
     }
 
+    // ---------- Dock animation ----------
+
+    /** p = 0 -> dock terlihat penuh, p = 1 -> dock tersembunyi (App Library). */
+    private fun applyDockProgress(p: Float) {
+        val travel = dockArea.height + 40 * resources.displayMetrics.density
+        dockArea.translationY = travel * p
+        dockArea.alpha = (1f - p).coerceIn(0f, 1f)
+        dockArea.visibility = if (p >= 1f) View.INVISIBLE else View.VISIBLE
+    }
+
+    private fun syncDockToCurrentPage() {
+        val last = pagerAdapter.itemCount - 1
+        applyDockProgress(if (last > 0 && homePager.currentItem >= last) 1f else 0f)
+    }
+
     // ---------- Home / edit mode ----------
 
     private fun setEditMode(on: Boolean) {
@@ -216,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         dockAdapter.updateData(dockApps)
         val cur = homePager.currentItem.coerceAtMost(pages.size - 1)
         buildDots(pages.size, cur)
+        homePager.post { syncDockToCurrentPage() }
     }
 
     private fun buildDots(count: Int, selected: Int) {
@@ -297,7 +328,6 @@ class MainActivity : AppCompatActivity() {
         }
         allApps.sortBy { it.label.lowercase() }
 
-        // Dock: prioritaskan app umum, sisanya isi dari urutan alfabet
         val preferred = listOf(
             "com.google.android.dialer", "com.android.dialer",
             "com.google.android.apps.messaging", "com.android.chrome",
