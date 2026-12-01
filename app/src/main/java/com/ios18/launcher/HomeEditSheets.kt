@@ -24,7 +24,9 @@ class HomeEditSheets(
     private val hiddenPackages: () -> Set<String>,
     private val onToggleAppHidden: (String, Boolean) -> Unit,
     private val onRebuildHome: () -> Unit,
-    private val onRefreshAppearance: () -> Unit
+    private val onRefreshAppearance: () -> Unit,
+    private val onOpenGridSettings: () -> Unit,
+    private val onOpenSearchPillSettings: () -> Unit
 ) {
 
     private val dp = activity.resources.displayMetrics.density
@@ -72,7 +74,7 @@ class HomeEditSheets(
     }
 
     // =====================================================================
-    // 1. POPUP KACA "HOME" (Grid, Icon look, Add app) - seperti menit 00:08
+    // 1. POPUP KACA "HOME" (Kisi layar, Icon look, Search Pill, Add app)
     // =====================================================================
 
     fun showHomeFloatingMenu() {
@@ -82,15 +84,20 @@ class HomeEditSheets(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = glass("#B33D587A", 32f, "#73FFFFFF")
-            setPadding(px(12), px(14), px(12), px(14))
+            setPadding(px(10), px(14), px(10), px(14))
             isClickable = true
         }
 
-        card.addView(homePopupItem("Grid", android.R.drawable.ic_dialog_dialer) {
-            showGridSubmenu()
+        card.addView(homePopupItem("Kisi layar", android.R.drawable.ic_dialog_dialer) {
+            dismiss()
+            onOpenGridSettings()
         })
         card.addView(homePopupItem("Icon look", android.R.drawable.ic_menu_edit) {
             showIconLookSubmenu()
+        })
+        card.addView(homePopupItem("Search Pill", android.R.drawable.ic_menu_search) {
+            dismiss()
+            onOpenSearchPillSettings()
         })
         card.addView(homePopupItem("Add app", android.R.drawable.ic_input_add) {
             showAddAppSubmenu()
@@ -101,8 +108,8 @@ class HomeEditSheets(
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.BOTTOM
-            marginStart = px(18)
-            marginEnd = px(18)
+            marginStart = px(14)
+            marginEnd = px(14)
             bottomMargin = px(112)
         }
         overlay.addView(card, lp)
@@ -116,17 +123,17 @@ class HomeEditSheets(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(px(6), px(4), px(6), px(4))
+            setPadding(px(4), px(4), px(4), px(4))
             setOnClickListener { onClick() }
         }
         val badge = FrameLayout(activity).apply {
             background = glass("#47FFFFFF", 14f, "#59FFFFFF")
-            layoutParams = LinearLayout.LayoutParams(px(46), px(46))
+            layoutParams = LinearLayout.LayoutParams(px(44), px(44))
         }
         val iv = ImageView(activity).apply {
             setImageResource(iconRes)
             setColorFilter(Color.WHITE)
-            setPadding(px(11), px(11), px(11), px(11))
+            setPadding(px(10), px(10), px(10), px(10))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -137,60 +144,15 @@ class HomeEditSheets(
         val tv = TextView(activity).apply {
             text = label
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
             setPadding(0, px(6), 0, 0)
         }
         col.addView(badge)
         col.addView(tv)
         return col
-    }
-
-    // ---------- Submenu: Grid ----------
-
-    private fun showGridSubmenu() {
-        val overlay = attachOverlay("#59000000")
-        val sheet = createBottomSheetContainer(overlay, "Grid & Tata Letak", "Atur jumlah kolom dan label aplikasi")
-
-        val colsRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, px(8), 0, px(14))
-        }
-        for (cols in listOf(4, 5, 6)) {
-            val active = prefs.gridColumns == cols
-            val btn = TextView(activity).apply {
-                text = "$cols Kolom"
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                background = glass(if (active) "#FF0A84FF" else "#33FFFFFF", 16f)
-                setPadding(0, px(14), 0, px(14))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
-                    it.marginEnd = if (cols != 6) px(8) else 0
-                }
-                setOnClickListener {
-                    prefs.gridColumns = cols
-                    onRebuildHome()
-                    showGridSubmenu()
-                }
-            }
-            colsRow.addView(btn)
-        }
-        sheet.addView(colsRow)
-
-        sheet.addView(
-            actionRow(
-                title = "Nama Aplikasi di Home",
-                status = if (prefs.hideLabels) "Disembunyikan" else "Ditampilkan",
-                onClick = {
-                    prefs.hideLabels = !prefs.hideLabels
-                    onRefreshAppearance()
-                    showGridSubmenu()
-                }
-            )
-        )
     }
 
     // ---------- Submenu: Icon look ----------
@@ -311,7 +273,7 @@ class HomeEditSheets(
                     ).also { it.bottomMargin = px(8) }
                     setOnClickListener {
                         onToggleAppHidden(app.packageName, !isHidden)
-                        renderApps((searchBox.getTag() as? EditText)?.text?.toString() ?: "")
+                        renderApps((searchBox.tag as? EditText)?.text?.toString() ?: "")
                     }
                 }
 
@@ -352,7 +314,7 @@ class HomeEditSheets(
             }
         }
 
-        val input = searchBox.getTag() as EditText
+        val input = searchBox.tag as EditText
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
@@ -364,7 +326,7 @@ class HomeEditSheets(
     }
 
     // =====================================================================
-    // 2. BOTTOM SHEET "WIDGET" (Search Widgets + Kategori) - menit 00:10
+    // 2. BOTTOM SHEET "WIDGET"
     // =====================================================================
 
     private data class WidgetItem(
@@ -396,7 +358,6 @@ class HomeEditSheets(
             isClickable = true
         }
 
-        // Handle bar atas
         sheet.addView(View(activity).apply {
             background = glass("#66FFFFFF", 3f, "#00000000")
             layoutParams = LinearLayout.LayoutParams(px(42), px(5)).also {
@@ -405,11 +366,9 @@ class HomeEditSheets(
             }
         })
 
-        // Search Widgets
         val searchWrap = createSearchInput("Search Widgets")
         sheet.addView(searchWrap)
 
-        // Judul "Widget"
         sheet.addView(TextView(activity).apply {
             text = "Widget"
             setTextColor(Color.WHITE)
@@ -437,60 +396,24 @@ class HomeEditSheets(
         sheet.addView(scroll)
 
         val widgets = listOf(
-            WidgetItem(
-                key = "weather",
-                title = "Weather",
-                subtitle = "1 widget • Cuaca & lokasi",
-                iconColor = "#0A84FF",
-                symbol = "☀",
-                isActive = { prefs.showWeatherWidget },
-                toggle = { prefs.showWeatherWidget = !prefs.showWeatherWidget }
-            ),
-            WidgetItem(
-                key = "clock",
-                title = "Clock",
-                subtitle = "1 widget • Jam digital iOS",
-                iconColor = "#2C2C2E",
-                symbol = "🕒",
-                isActive = { prefs.showClockWidget },
-                toggle = { prefs.showClockWidget = !prefs.showClockWidget }
-            ),
-            WidgetItem(
-                key = "calendar",
-                title = "Calendar",
-                subtitle = "1 widget • Tanggal & hari ini",
-                iconColor = "#FF3B30",
-                symbol = "📅",
-                isActive = { prefs.showCalendarWidget },
-                toggle = { prefs.showCalendarWidget = !prefs.showCalendarWidget }
-            ),
-            WidgetItem(
-                key = "music",
-                title = "Music",
-                subtitle = "1 widget • Now Playing bar",
-                iconColor = "#FF2D55",
-                symbol = "♫",
-                isActive = { prefs.showMusicWidget },
-                toggle = { prefs.showMusicWidget = !prefs.showMusicWidget }
-            ),
-            WidgetItem(
-                key = "tools",
-                title = "Tools",
-                subtitle = "1 widget • Info RAM perangkat",
-                iconColor = "#5856D6",
-                symbol = "⚙",
-                isActive = { prefs.showToolsWidget },
-                toggle = { prefs.showToolsWidget = !prefs.showToolsWidget }
-            ),
-            WidgetItem(
-                key = "battery",
-                title = "Battery",
-                subtitle = "1 widget • Persentase baterai real-time",
-                iconColor = "#34C759",
-                symbol = "⚡",
-                isActive = { prefs.showBatteryWidget },
-                toggle = { prefs.showBatteryWidget = !prefs.showBatteryWidget }
-            )
+            WidgetItem("weather", "Weather", "1 widget • Cuaca & lokasi", "#0A84FF", "☀", { prefs.showWeatherWidget }) {
+                prefs.showWeatherWidget = !prefs.showWeatherWidget
+            },
+            WidgetItem("clock", "Clock", "1 widget • Jam digital iOS", "#2C2C2E", "🕒", { prefs.showClockWidget }) {
+                prefs.showClockWidget = !prefs.showClockWidget
+            },
+            WidgetItem("calendar", "Calendar", "1 widget • Tanggal & hari ini", "#FF3B30", "📅", { prefs.showCalendarWidget }) {
+                prefs.showCalendarWidget = !prefs.showCalendarWidget
+            },
+            WidgetItem("music", "Music", "1 widget • Now Playing bar", "#FF2D55", "♫", { prefs.showMusicWidget }) {
+                prefs.showMusicWidget = !prefs.showMusicWidget
+            },
+            WidgetItem("tools", "Tools", "1 widget • Info RAM perangkat", "#5856D6", "⚙", { prefs.showToolsWidget }) {
+                prefs.showToolsWidget = !prefs.showToolsWidget
+            },
+            WidgetItem("battery", "Battery", "1 widget • Persentase baterai real-time", "#34C759", "⚡", { prefs.showBatteryWidget }) {
+                prefs.showBatteryWidget = !prefs.showBatteryWidget
+            }
         )
 
         fun renderList(q: String) {
@@ -515,7 +438,7 @@ class HomeEditSheets(
                     setOnClickListener {
                         w.toggle()
                         onRebuildHome()
-                        renderList((searchWrap.getTag() as? EditText)?.text?.toString() ?: "")
+                        renderList((searchWrap.tag as? EditText)?.text?.toString() ?: "")
                     }
                 }
 
@@ -562,7 +485,7 @@ class HomeEditSheets(
             }
         }
 
-        val input = searchWrap.getTag() as EditText
+        val input = searchWrap.tag as EditText
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
@@ -582,7 +505,7 @@ class HomeEditSheets(
         sheet.animate().translationY(0f).setDuration(220).start()
     }
 
-    // ---------- Komponen bantu sheet ----------
+    // ---------- Komponen bantu ----------
 
     private fun createBottomSheetContainer(overlay: FrameLayout, title: String, subtitle: String): LinearLayout {
         val sheet = LinearLayout(activity).apply {
