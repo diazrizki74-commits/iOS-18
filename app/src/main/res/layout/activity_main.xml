@@ -4,7 +4,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Status Bar Kustom iOS 18 (Tetap muncul di Portrait & Landscape) -->
     <LinearLayout
         android:id="@+id/customStatusBar"
         android:layout_width="match_parent"
@@ -28,7 +27,6 @@
             android:layout_height="wrap_content"
             android:layout_weight="1" />
 
-        <!-- Area Ketuk Control Center -->
         <LinearLayout
             android:id="@+id/btnOpenControlCenter"
             android:layout_width="wrap_content"
@@ -58,7 +56,89 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Grid Aplikasi Utama -->
+    <LinearLayout
+        android:id="@+id/widgetRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="6dp"
+        app:layout_constraintTop_toBottomOf="@id/customStatusBar">
+
+        <androidx.cardview.widget.CardView
+            android:layout_width="0dp"
+            android:layout_height="150dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            app:cardBackgroundColor="#E6F2F2F2"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <com.ios18.launcher.BatteryRingView
+                    android:id="@+id/batteryRing"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp" />
+
+                <TextView
+                    android:id="@+id/txtWidgetBattery"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="100%"
+                    android:textColor="#222222"
+                    android:textSize="32sp" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <androidx.cardview.widget.CardView
+            android:layout_width="0dp"
+            android:layout_height="150dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            app:cardBackgroundColor="#E6F2F2F2"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="0dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:id="@+id/txtWidgetDay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="HARI"
+                    android:textColor="#E5484D"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtWidgetDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1"
+                    android:textColor="#222222"
+                    android:textSize="44sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Tidak ada acara hari ini"
+                    android:textColor="#999999"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+    </LinearLayout>
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerApps"
         android:layout_width="match_parent"
@@ -66,11 +146,30 @@
         android:clipToPadding="false"
         android:paddingHorizontal="12dp"
         android:paddingTop="8dp"
-        android:paddingBottom="24dp"
-        app:layout_constraintBottom_toTopOf="@id/homeBar"
-        app:layout_constraintTop_toBottomOf="@id/customStatusBar" />
+        android:paddingBottom="12dp"
+        app:layout_constraintBottom_toTopOf="@id/dockCard"
+        app:layout_constraintTop_toBottomOf="@id/widgetRow" />
 
-    <!-- Home Bar iOS (Ketuk untuk Recent Apps Tumpuk) -->
+    <androidx.cardview.widget.CardView
+        android:id="@+id/dockCard"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginBottom="8dp"
+        app:cardBackgroundColor="#40FFFFFF"
+        app:cardCornerRadius="30dp"
+        app:cardElevation="0dp"
+        app:layout_constraintBottom_toTopOf="@id/homeBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/dockRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="6dp" />
+    </androidx.cardview.widget.CardView>
+
     <View
         android:id="@+id/homeBar"
         android:layout_width="130dp"
@@ -81,7 +180,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <!-- Overlay Recent Apps Tumpuk khas iOS -->
     <FrameLayout
         android:id="@+id/recentAppsOverlay"
         android:layout_width="match_parent"
@@ -105,7 +203,6 @@
             android:layout_gravity="center" />
     </FrameLayout>
 
-    <!-- Include Control Center -->
     <include layout="@layout/layout_control_center" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
