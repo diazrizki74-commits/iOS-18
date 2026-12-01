@@ -52,9 +52,11 @@ class AppAdapter(
         val iconSizePx = ((if (prefs.isLargeIcons) 66 else 56) * density).toInt()
         holder.cardIcon.layoutParams.width = iconSizePx
         holder.cardIcon.layoutParams.height = iconSizePx
+        holder.cardIcon.requestLayout()
         holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
+
         holder.txtLabel.visibility =
-            if (!showLabels || prefs.isLargeIcons) View.GONE else View.VISIBLE
+            if (!showLabels || prefs.isLargeIcons || prefs.hideLabels) View.GONE else View.VISIBLE
 
         when (prefs.iconThemeMode) {
             0 -> {
@@ -63,22 +65,27 @@ class AppAdapter(
             }
             1 -> {
                 holder.cardIcon.setCardBackgroundColor(Color.parseColor("#1C1C1E"))
-                holder.imgIcon.colorFilter = PorterDuffColorFilter(Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY)
+                holder.imgIcon.colorFilter =
+                    PorterDuffColorFilter(Color.parseColor("#E5E5EA"), PorterDuff.Mode.MULTIPLY)
             }
             2 -> {
                 holder.cardIcon.setCardBackgroundColor(Color.parseColor("#141416"))
-                holder.imgIcon.colorFilter = PorterDuffColorFilter(prefs.tintColor, PorterDuff.Mode.SRC_ATOP)
+                holder.imgIcon.colorFilter =
+                    PorterDuffColorFilter(prefs.tintColor, PorterDuff.Mode.SRC_ATOP)
             }
         }
 
         holder.wiggle?.cancel()
         holder.wiggle = null
         holder.itemView.rotation = 0f
+
         if (editMode) {
             holder.btnRemove.visibility = View.VISIBLE
+            (holder.btnRemove as? CardView)?.setCardBackgroundColor(Color.parseColor("#CC48484C"))
+            holder.btnRemove.translationX = -24f * density
             holder.btnRemove.setOnClickListener { onRemoveClick?.invoke(app) }
-            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -2f, 2f).apply {
-                duration = 110L + (position % 4) * 12L
+            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.6f, 1.6f).apply {
+                duration = 115L + (position % 4) * 12L
                 repeatCount = ObjectAnimator.INFINITE
                 repeatMode = ObjectAnimator.REVERSE
                 interpolator = LinearInterpolator()
