@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var layoutPrefs: SharedPreferences
+
     private lateinit var homePager: ViewPager2
     private lateinit var pagerAdapter: HomePagerAdapter
     private lateinit var dockArea: View
@@ -83,7 +84,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
         prefs = LauncherPrefs(this)
         layoutPrefs = getSharedPreferences("home_layout", Context.MODE_PRIVATE)
         libMode = layoutPrefs.getInt("lib_mode", 0)
@@ -164,7 +164,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupSearchPill() {
         val density = resources.displayMetrics.density
         searchPill.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#B32F6BE0"))
+            setColor(Color.parseColor("#47FFFFFF"))
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
             cornerRadius = 13 * density
         }
         val icon = ContextCompat.getDrawable(this, android.R.drawable.ic_menu_search)?.mutate()
@@ -216,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         )
         homePager.adapter = pagerAdapter
         homePager.offscreenPageLimit = 2
+
         homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 buildDots(pagerAdapter.itemCount, position)
@@ -260,7 +262,6 @@ class MainActivity : AppCompatActivity() {
 
         btnDone.setOnClickListener { setEditMode(false) }
         btnSettings.setOnClickListener { showCustomizationDialog() }
-
         findViewById<View>(R.id.homeBar).setOnClickListener {
             if (editMode) setEditMode(false)
         }
@@ -274,6 +275,7 @@ class MainActivity : AppCompatActivity() {
             suggestions = { recentAppsHistory },
             onLaunch = { app -> launchApp(app) }
         )
+
         setupSearchPill()
     }
 
@@ -287,6 +289,7 @@ class MainActivity : AppCompatActivity() {
             popup.menu.add(0, 3, 2, "Sembunyikan aplikasi")
         }
         popup.menu.add(0, 4, 3, "Info aplikasi")
+
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> uninstallApp(app)
@@ -329,6 +332,7 @@ class MainActivity : AppCompatActivity() {
         val search = root.findViewById<EditText>(R.id.libSearch)
         val cancel = root.findViewById<View>(R.id.libCancel)
         val toggle = root.findViewById<TextView>(R.id.libToggle)
+
         libSearch = search
         libCancel = cancel
         libToggle = toggle
@@ -354,20 +358,24 @@ class MainActivity : AppCompatActivity() {
                     refreshLibrary()
                 }
             })
+
             search.setOnFocusChangeListener { _, hasFocus ->
                 cancel.visibility =
                     if (hasFocus || libQuery.isNotEmpty()) View.VISIBLE else View.GONE
             }
+
             search.setOnEditorActionListener { v, _, _ ->
                 hideKeyboard(v)
                 true
             }
+
             cancel.setOnClickListener {
                 search.setText("")
                 search.clearFocus()
                 hideKeyboard(search)
                 cancel.visibility = View.GONE
             }
+
             toggle.setOnClickListener {
                 libMode = if (libMode == 0) 1 else 0
                 saveLibPrefs()
@@ -376,6 +384,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             (rv.layoutManager as? GridLayoutManager)?.spanCount = span
         }
+
         refreshLibrary()
     }
 
@@ -395,7 +404,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun libraryItems(query: String): Pair<List<LibItem>, Boolean> {
         val q = query.trim().lowercase()
-
         if (q.isNotEmpty()) {
             val result = allApps.filter { it.label.lowercase().contains(q) }
             return Pair(result.map { LibItem.Entry(it) }, true)
@@ -424,6 +432,7 @@ class MainActivity : AppCompatActivity() {
                 suggest.forEach { out.add(LibItem.Entry(it)) }
             }
         }
+
         if (libShowNew) {
             val newest = allApps.filter { it.installTime > 0 }
                 .sortedByDescending { it.installTime }
@@ -433,6 +442,7 @@ class MainActivity : AppCompatActivity() {
                 newest.forEach { out.add(LibItem.Entry(it)) }
             }
         }
+
         val groups = allApps.groupBy { categoryOf(it) }
         for (name in categoryOrder) {
             val list = groups[name] ?: continue
@@ -554,7 +564,6 @@ class MainActivity : AppCompatActivity() {
         for (info in resolvedList) {
             val pkg = info.activityInfo.packageName
             if (pkg == packageName) continue
-
             val cat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 info.activityInfo.applicationInfo.category else -1
             val installTime = try {
@@ -562,7 +571,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 0L
             }
-
             allApps.add(
                 AppModel(
                     label = info.loadLabel(pm).toString(),
@@ -597,7 +605,6 @@ class MainActivity : AppCompatActivity() {
         recentAppsHistory.removeAll { it.packageName == app.packageName }
         recentAppsHistory.add(0, app)
         if (recentAppsHistory.size > 10) recentAppsHistory.removeAt(recentAppsHistory.lastIndex)
-
         packageManager.getLaunchIntentForPackage(app.packageName)?.let {
             startActivity(it)
         }
@@ -615,7 +622,6 @@ class MainActivity : AppCompatActivity() {
             "Pustaka: tampil/sembunyi \"Saran\"",
             "Pustaka: tampil/sembunyi \"Baru Ditambahkan\""
         )
-
         AlertDialog.Builder(this)
             .setTitle("Kustomisasi Launcher")
             .setItems(options) { _, which ->
@@ -656,7 +662,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBarsKeepCustomStatusBar()
-
         if (pendingReload) {
             pendingReload = false
             loadInstalledApps()   // refresh setelah hapus aplikasi
