@@ -26,6 +26,11 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean("large_icons", false)
         set(value) = prefs.edit().putBoolean("large_icons", value).apply()
 
+    // Sudah melewati setup awal (OnboardingActivity)?
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean("onboarding_done", false)
+        set(value) = prefs.edit().putBoolean("onboarding_done", value).apply()
+
     /** Folder: nama folder -> daftar packageName. Urutan folder dipertahankan. */
     fun loadFolders(): LinkedHashMap<String, MutableList<String>> {
         val out = LinkedHashMap<String, MutableList<String>>()
