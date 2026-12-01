@@ -1,11 +1,13 @@
 package com.ios18.launcher
 
+import android.animation.ObjectAnimator
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.cardview.widget.CardView
@@ -17,17 +19,26 @@ class AppAdapter(
     private val onAppClick: (AppModel, View) -> Unit,
     private val onAppLongClick: (AppModel, View) -> Unit,
     private var editMode: Boolean = false,
-    private val onRemoveClick: ((AppModel) -> Unit)? = null
+    private val onRemoveClick: ((AppModel) -> Unit)? = null,
+    private val fillParent: Boolean = false
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
     class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val cardIcon: CardView = view.findViewById(R.id.cardIcon)
         val imgIcon: ImageView = view.findViewById(R.id.imgIcon)
         val txtLabel: TextView = view.findViewById(R.id.txtLabel)
+        val btnRemove: View = view.findViewById(R.id.btnRemove)
+        var wiggle: ObjectAnimator? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
+        if (fillParent) {
+            view.layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
         return AppViewHolder(view)
     }
 
@@ -58,14 +69,23 @@ class AppAdapter(
             }
         }
 
-        // Tombol hapus (opsional, hanya jika item_app.xml punya @+id/btnRemove)
-        val btnId = holder.itemView.resources.getIdentifier(
-            "btnRemove", "id", holder.itemView.context.packageName
-        )
-        if (btnId != 0) {
-            val btn = holder.itemView.findViewById<View>(btnId)
-            btn?.visibility = if (editMode) View.VISIBLE else View.GONE
-            btn?.setOnClickListener { onRemoveClick?.invoke(app) }
+        // Mode edit: badge hapus + ikon bergoyang
+        holder.wiggle?.cancel()
+        holder.wiggle = null
+        holder.itemView.rotation = 0f
+        if (editMode) {
+            holder.btnRemove.visibility = View.VISIBLE
+            holder.btnRemove.setOnClickListener { onRemoveClick?.invoke(app) }
+            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -2f, 2f).apply {
+                duration = 110L + (position % 4) * 12L
+                repeatCount = ObjectAnimator.INFINITE
+                repeatMode = ObjectAnimator.REVERSE
+                interpolator = LinearInterpolator()
+                start()
+            }
+        } else {
+            holder.btnRemove.visibility = View.GONE
+            holder.btnRemove.setOnClickListener(null)
         }
 
         holder.itemView.setOnClickListener { view -> onAppClick(app, view) }
@@ -73,6 +93,13 @@ class AppAdapter(
             onAppLongClick(app, view)
             true
         }
+    }
+
+    override fun onViewRecycled(holder: AppViewHolder) {
+        holder.wiggle?.cancel()
+        holder.wiggle = null
+        holder.itemView.rotation = 0f
+        super.onViewRecycled(holder)
     }
 
     override fun getItemCount(): Int = apps.size
