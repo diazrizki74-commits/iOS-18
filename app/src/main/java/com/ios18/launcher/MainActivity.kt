@@ -4,10 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.os.Build
@@ -17,6 +19,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -28,8 +31,13 @@ import java.util.*
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: LauncherPrefs
-    private lateinit var recyclerApps: RecyclerView
-    private lateinit var appAdapter: AppAdapter
+    private lateinit var layoutPrefs: SharedPreferences
+    private lateinit var homePager: ViewPager2
+    private lateinit var pagerAdapter: HomePagerAdapter
+    private lateinit var dockRecycler: RecyclerView
+    private lateinit var dockAdapter: AppAdapter
+    private lateinit var pageDots: LinearLayout
+    private lateinit var btnDone: TextView
     private lateinit var controlCenterOverlay: View
     private lateinit var recentAppsOverlay: View
     private lateinit var recentPager: ViewPager2
@@ -37,8 +45,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtBattery: TextView
 
     private val allApps = mutableListOf<AppModel>()
+    private val dockApps = mutableListOf<AppModel>()
     private val recentAppsHistory = mutableListOf<AppModel>()
     private var isTorchOn = false
+    private var editMode = false
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -51,11 +61,18 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         prefs = LauncherPrefs(this)
+        layoutPrefs = getSharedPreferences("home_layout", Context.MODE_PRIVATE)
         hideSystemBarsKeepCustomStatusBar()
         initViews()
         applyGraphicsSettings()
         loadInstalledApps()
         updateStatusBar()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (editMode) setEditMode(false)
+            }
+        })
     }
 
     private fun hideSystemBarsKeepCustomStatusBar() {
@@ -77,30 +94,50 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         hideSystemBarsKeepCustomStatusBar()
-        val spanCount = if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
-        (recyclerApps.layoutManager as? GridLayoutManager)?.spanCount = spanCount
+        pagerAdapter.refresh()
     }
 
+    private fun isLandscape(): Boolean =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     private fun initViews() {
-        recyclerApps = findViewById(R.id.recyclerApps)
+        homePager = findViewById(R.id.homePager)
+        dockRecycler = findViewById(R.id.dockRecycler)
+        pageDots = findViewById(R.id.pageDots)
+        btnDone = findViewById(R.id.btnDone)
         controlCenterOverlay = findViewById(R.id.controlCenterOverlay)
         recentAppsOverlay = findViewById(R.id.recentAppsOverlay)
         recentPager = findViewById(R.id.recentPager)
         txtClock = findViewById(R.id.txtStatusClock)
         txtBattery = findViewById(R.id.txtStatusBattery)
 
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        recyclerApps.layoutManager = GridLayoutManager(this, if (isLandscape) 6 else 4)
-        recyclerApps.setHasFixedSize(true)
-        recyclerApps.setItemViewCacheSize(24)
-
-        appAdapter = AppAdapter(
-            apps = allApps,
+        pagerAdapter = HomePagerAdapter(
+            pages = listOf(emptyList()),
             prefs = prefs,
-            onAppClick = { app, _ -> launchApp(app) },
-            onAppLongClick = { _, _ -> showCustomizationDialog() }
+            spanCount = { if (isLandscape()) 6 else 4 },
+            onAppClick = { app -> if (!editMode) launchApp(app) },
+            onAppLongClick = { _, _ -> setEditMode(true) },
+            onRemoveClick = { app -> hideFromHome(app) },
+            onBackgroundLongClick = { setEditMode(true) }
         )
-        recyclerApps.adapter = appAdapter
+        homePager.adapter = pagerAdapter
+        homePager.offscreenPageLimit = 2
+        homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                buildDots(pagerAdapter.itemCount, position)
+            }
+        })
+
+        dockAdapter = AppAdapter(
+            apps = dockApps,
+            prefs = prefs,
+            onAppClick = { app, _ -> if (!editMode) launchApp(app) },
+            onAppLongClick = { _, _ -> setEditMode(true) }
+        )
+        dockRecycler.layoutManager = GridLayoutManager(this, 4)
+        dockRecycler.adapter = dockAdapter
+
+        btnDone.setOnClickListener { setEditMode(false) }
 
         findViewById<View>(R.id.btnOpenControlCenter).setOnClickListener {
             toggleOverlay(controlCenterOverlay, true)
@@ -136,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         findViewById<View>(R.id.homeBar).setOnClickListener {
-            openRecentAppsStack()
+            if (editMode) setEditMode(false) else openRecentAppsStack()
         }
         recentAppsOverlay.setOnClickListener {
             toggleOverlay(recentAppsOverlay, false)
@@ -145,6 +182,61 @@ class MainActivity : AppCompatActivity() {
         recentPager.setPageTransformer(RecentStackTransformer())
         recentPager.offscreenPageLimit = 3
     }
+
+    // ---------- Home / edit mode ----------
+
+    private fun setEditMode(on: Boolean) {
+        editMode = on
+        pagerAdapter.editMode = on
+        pagerAdapter.refresh()
+        btnDone.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    private fun hiddenSet(): MutableSet<String> =
+        (layoutPrefs.getStringSet("hidden", emptySet()) ?: emptySet()).toMutableSet()
+
+    private fun hideFromHome(app: AppModel) {
+        val set = hiddenSet()
+        set.add(app.packageName)
+        layoutPrefs.edit().putStringSet("hidden", set).apply()
+        rebuildHome()
+    }
+
+    private fun rebuildHome() {
+        val hidden = hiddenSet()
+        val dockPkgs = dockApps.map { it.packageName }.toSet()
+        val homeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
+
+        val pages = mutableListOf<List<AppModel>>()
+        val chunks = homeApps.chunked(24)
+        if (chunks.isEmpty()) pages.add(emptyList()) else pages.addAll(chunks)
+        pages.add(allApps.toList()) // halaman terakhir = App Library
+
+        pagerAdapter.submit(pages)
+        dockAdapter.updateData(dockApps)
+        val cur = homePager.currentItem.coerceAtMost(pages.size - 1)
+        buildDots(pages.size, cur)
+    }
+
+    private fun buildDots(count: Int, selected: Int) {
+        pageDots.removeAllViews()
+        val density = resources.displayMetrics.density
+        val size = (7 * density).toInt()
+        val margin = (4 * density).toInt()
+        for (i in 0 until count) {
+            val dot = View(this)
+            val lp = LinearLayout.LayoutParams(size, size)
+            lp.setMargins(margin, 0, margin, 0)
+            dot.layoutParams = lp
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (i == selected) Color.WHITE else Color.parseColor("#66FFFFFF"))
+            }
+            pageDots.addView(dot)
+        }
+    }
+
+    // ---------- Graphics / overlay ----------
 
     private fun applyGraphicsSettings() {
         val animDuration = when (prefs.graphicsQuality) {
@@ -157,11 +249,11 @@ class MainActivity : AppCompatActivity() {
 
         if (prefs.graphicsQuality == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             controlCenterOverlay.setBackgroundColor(Color.parseColor("#66000000"))
-            recyclerApps.setRenderEffect(RenderEffect.createBlurEffect(25f, 25f, Shader.TileMode.CLAMP))
+            homePager.setRenderEffect(RenderEffect.createBlurEffect(25f, 25f, Shader.TileMode.CLAMP))
         } else {
             controlCenterOverlay.setBackgroundColor(Color.parseColor("#D90B0D14"))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                recyclerApps.setRenderEffect(null)
+                homePager.setRenderEffect(null)
             }
         }
     }
@@ -169,7 +261,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleOverlay(target: View, show: Boolean) {
         if (prefs.graphicsQuality == 0) {
             target.visibility = if (show) View.VISIBLE else View.GONE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) recyclerApps.setRenderEffect(null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) homePager.setRenderEffect(null)
             return
         }
         if (show) {
@@ -182,6 +274,8 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
     }
+
+    // ---------- Apps ----------
 
     private fun loadInstalledApps() {
         val pm = packageManager
@@ -202,7 +296,24 @@ class MainActivity : AppCompatActivity() {
             )
         }
         allApps.sortBy { it.label.lowercase() }
-        appAdapter.updateData(allApps)
+
+        // Dock: prioritaskan app umum, sisanya isi dari urutan alfabet
+        val preferred = listOf(
+            "com.google.android.dialer", "com.android.dialer",
+            "com.google.android.apps.messaging", "com.android.chrome",
+            "com.android.camera", "com.google.android.GoogleCamera"
+        )
+        dockApps.clear()
+        for (p in preferred) {
+            if (dockApps.size >= 4) break
+            allApps.firstOrNull { it.packageName == p }?.let { dockApps.add(it) }
+        }
+        for (a in allApps) {
+            if (dockApps.size >= 4) break
+            if (dockApps.none { it.packageName == a.packageName }) dockApps.add(a)
+        }
+
+        rebuildHome()
     }
 
     private fun launchApp(app: AppModel) {
@@ -227,7 +338,8 @@ class MainActivity : AppCompatActivity() {
                 toggleOverlay(recentAppsOverlay, false)
                 launchApp(app)
             },
-            onAppLongClick = { _, _ -> }
+            onAppLongClick = { _, _ -> },
+            fillParent = true
         )
         toggleOverlay(recentAppsOverlay, true)
     }
@@ -241,7 +353,8 @@ class MainActivity : AppCompatActivity() {
             "Ikon iOS 18: Mode Dark",
             "Ikon iOS 18: Mode Tinted (Biru/Ungu/Hijau)",
             "Ukuran Ikon: Toggle Besar / Standar",
-            "Ganti Wallpaper HP"
+            "Ganti Wallpaper HP",
+            "Tampilkan lagi semua app di Home"
         )
 
         AlertDialog.Builder(this)
@@ -260,9 +373,14 @@ class MainActivity : AppCompatActivity() {
                     }
                     6 -> prefs.isLargeIcons = !prefs.isLargeIcons
                     7 -> startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+                    8 -> {
+                        layoutPrefs.edit().remove("hidden").apply()
+                        rebuildHome()
+                    }
                 }
                 applyGraphicsSettings()
-                appAdapter.notifyDataSetChanged()
+                pagerAdapter.refresh()
+                dockAdapter.notifyDataSetChanged()
             }
             .show()
     }
