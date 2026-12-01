@@ -5,9 +5,12 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.LinearInterpolator
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.cardview.widget.CardView
@@ -78,27 +81,73 @@ class AppAdapter(
         holder.wiggle?.cancel()
         holder.wiggle = null
         holder.itemView.rotation = 0f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        holder.cardIcon.animate().cancel()
+        holder.cardIcon.scaleX = 1f
+        holder.cardIcon.scaleY = 1f
 
         if (editMode) {
+            holder.itemView.setOnTouchListener(null)
+            holder.btnRemove.animate().cancel()
             holder.btnRemove.visibility = View.VISIBLE
             (holder.btnRemove as? CardView)?.setCardBackgroundColor(Color.parseColor("#CC48484C"))
             holder.btnRemove.translationX = -24f * density
+            holder.btnRemove.scaleX = 0.5f
+            holder.btnRemove.scaleY = 0.5f
+            holder.btnRemove.alpha = 0f
+            holder.btnRemove.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(200)
+                .setInterpolator(OvershootInterpolator(1.8f))
+                .start()
             holder.btnRemove.setOnClickListener { onRemoveClick?.invoke(app) }
             holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.6f, 1.6f).apply {
-                duration = 115L + (position % 4) * 12L
+                duration = 135L + (position % 4) * 14L
+                startDelay = (position % 5) * 28L
                 repeatCount = ObjectAnimator.INFINITE
                 repeatMode = ObjectAnimator.REVERSE
-                interpolator = LinearInterpolator()
+                interpolator = AccelerateDecelerateInterpolator()
                 start()
             }
         } else {
+            holder.btnRemove.animate().cancel()
+            holder.btnRemove.scaleX = 1f
+            holder.btnRemove.scaleY = 1f
+            holder.btnRemove.alpha = 1f
             holder.btnRemove.visibility = View.GONE
             holder.btnRemove.setOnClickListener(null)
+
+            holder.itemView.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        holder.cardIcon.animate().cancel()
+                        holder.cardIcon.animate()
+                            .scaleX(0.89f)
+                            .scaleY(0.89f)
+                            .setDuration(95)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        holder.cardIcon.animate().cancel()
+                        holder.cardIcon.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(250)
+                            .setInterpolator(OvershootInterpolator(1.45f))
+                            .start()
+                    }
+                }
+                false
+            }
         }
 
-        holder.itemView.setOnClickListener { view -> onAppClick(app, view) }
-        holder.itemView.setOnLongClickListener { view ->
-            onAppLongClick(app, view)
+        holder.itemView.setOnClickListener { onAppClick(app, holder.cardIcon) }
+        holder.itemView.setOnLongClickListener {
+            onAppLongClick(app, holder.cardIcon)
             true
         }
     }
@@ -106,7 +155,15 @@ class AppAdapter(
     override fun onViewRecycled(holder: AppViewHolder) {
         holder.wiggle?.cancel()
         holder.wiggle = null
+        holder.itemView.setOnTouchListener(null)
+        holder.itemView.animate().cancel()
+        holder.cardIcon.animate().cancel()
+        holder.btnRemove.animate().cancel()
         holder.itemView.rotation = 0f
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
+        holder.cardIcon.scaleX = 1f
+        holder.cardIcon.scaleY = 1f
         super.onViewRecycled(holder)
     }
 
