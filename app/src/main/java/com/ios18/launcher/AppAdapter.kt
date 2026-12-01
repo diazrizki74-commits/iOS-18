@@ -15,7 +15,9 @@ class AppAdapter(
     private var apps: List<AppModel>,
     private val prefs: LauncherPrefs,
     private val onAppClick: (AppModel, View) -> Unit,
-    private val onAppLongClick: (AppModel, View) -> Unit
+    private val onAppLongClick: (AppModel, View) -> Unit,
+    private var editMode: Boolean = false,
+    private val onRemoveClick: ((AppModel) -> Unit)? = null
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
     class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -56,6 +58,16 @@ class AppAdapter(
             }
         }
 
+        // Tombol hapus (opsional, hanya jika item_app.xml punya @+id/btnRemove)
+        val btnId = holder.itemView.resources.getIdentifier(
+            "btnRemove", "id", holder.itemView.context.packageName
+        )
+        if (btnId != 0) {
+            val btn = holder.itemView.findViewById<View>(btnId)
+            btn?.visibility = if (editMode) View.VISIBLE else View.GONE
+            btn?.setOnClickListener { onRemoveClick?.invoke(app) }
+        }
+
         holder.itemView.setOnClickListener { view -> onAppClick(app, view) }
         holder.itemView.setOnLongClickListener { view ->
             onAppLongClick(app, view)
@@ -67,6 +79,11 @@ class AppAdapter(
 
     fun updateData(newApps: List<AppModel>) {
         apps = newApps
+        notifyDataSetChanged()
+    }
+
+    fun setEditMode(enabled: Boolean) {
+        editMode = enabled
         notifyDataSetChanged()
     }
 }
