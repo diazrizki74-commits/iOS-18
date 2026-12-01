@@ -20,7 +20,8 @@ class AppAdapter(
     private val onAppLongClick: (AppModel, View) -> Unit,
     private var editMode: Boolean = false,
     private val onRemoveClick: ((AppModel) -> Unit)? = null,
-    private val fillParent: Boolean = false
+    private val fillParent: Boolean = false,
+    private val showLabels: Boolean = true
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
     class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -52,7 +53,8 @@ class AppAdapter(
         holder.cardIcon.layoutParams.width = iconSizePx
         holder.cardIcon.layoutParams.height = iconSizePx
         holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
-        holder.txtLabel.visibility = if (prefs.isLargeIcons) View.GONE else View.VISIBLE
+        holder.txtLabel.visibility =
+            if (!showLabels || prefs.isLargeIcons) View.GONE else View.VISIBLE
 
         when (prefs.iconThemeMode) {
             0 -> {
@@ -69,7 +71,6 @@ class AppAdapter(
             }
         }
 
-        // Mode edit: badge hapus + ikon bergoyang
         holder.wiggle?.cancel()
         holder.wiggle = null
         holder.itemView.rotation = 0f
