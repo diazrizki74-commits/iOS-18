@@ -29,14 +29,21 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var recyclerApps: RecyclerView
+    private lateinit var dockRecycler: RecyclerView
     private lateinit var appAdapter: AppAdapter
+    private lateinit var dockAdapter: AppAdapter
     private lateinit var controlCenterOverlay: View
     private lateinit var recentAppsOverlay: View
     private lateinit var recentPager: ViewPager2
     private lateinit var txtClock: TextView
     private lateinit var txtBattery: TextView
+    private lateinit var batteryRing: BatteryRingView
+    private lateinit var txtWidgetBattery: TextView
+    private lateinit var txtWidgetDay: TextView
+    private lateinit var txtWidgetDate: TextView
 
     private val allApps = mutableListOf<AppModel>()
+    private val dockApps = mutableListOf<AppModel>()
     private val recentAppsHistory = mutableListOf<AppModel>()
     private var isTorchOn = false
 
@@ -74,9 +81,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBarsKeepCustomStatusBar()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Pastikan Custom Status Bar & Control Center tetap aktif di mode Landscape
         hideSystemBarsKeepCustomStatusBar()
         val spanCount = if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
         (recyclerApps.layoutManager as? GridLayoutManager)?.spanCount = spanCount
@@ -84,11 +95,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun initViews() {
         recyclerApps = findViewById(R.id.recyclerApps)
+        dockRecycler = findViewById(R.id.dockRecycler)
         controlCenterOverlay = findViewById(R.id.controlCenterOverlay)
         recentAppsOverlay = findViewById(R.id.recentAppsOverlay)
         recentPager = findViewById(R.id.recentPager)
         txtClock = findViewById(R.id.txtStatusClock)
         txtBattery = findViewById(R.id.txtStatusBattery)
+        batteryRing = findViewById(R.id.batteryRing)
+        txtWidgetBattery = findViewById(R.id.txtWidgetBattery)
+        txtWidgetDay = findViewById(R.id.txtWidgetDay)
+        txtWidgetDate = findViewById(R.id.txtWidgetDate)
 
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         recyclerApps.layoutManager = GridLayoutManager(this, if (isLandscape) 6 else 4)
@@ -103,7 +119,16 @@ class MainActivity : AppCompatActivity() {
         )
         recyclerApps.adapter = appAdapter
 
-        // Buka Control Center dari pojok kanan atas
+        dockRecycler.layoutManager = GridLayoutManager(this, 4)
+        dockAdapter = AppAdapter(
+            apps = dockApps,
+            prefs = prefs,
+            onAppClick = { app -> launchApp(app) },
+            onAppLongClick = { showCustomizationDialog() },
+            showLabels = false
+        )
+        dockRecycler.adapter = dockAdapter
+
         findViewById<View>(R.id.btnOpenControlCenter).setOnClickListener {
             toggleOverlay(controlCenterOverlay, true)
         }
@@ -111,7 +136,6 @@ class MainActivity : AppCompatActivity() {
             toggleOverlay(controlCenterOverlay, false)
         }
 
-        // Kontrol di dalam Control Center iOS 18
         findViewById<View>(R.id.ccWifi).setOnClickListener {
             startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }
@@ -126,7 +150,6 @@ class MainActivity : AppCompatActivity() {
             showCustomizationDialog()
         }
 
-        // Slider Kecerahan Layar
         findViewById<SeekBar>(R.id.seekBrightness).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -139,7 +162,6 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Recent Apps Tumpuk khas iOS (Ketuk Home Bar)
         findViewById<View>(R.id.homeBar).setOnClickListener {
             openRecentAppsStack()
         }
@@ -153,30 +175,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyGraphicsSettings() {
         val animDuration = when (prefs.graphicsQuality) {
-            0 -> 100L // Low-end optimal
-            1 -> 220L // Medium
-            else -> 320L // High
+            0 -> 100L
+            1 -> 220L
+            else -> 320L
         }
         controlCenterOverlay.animate().duration = animDuration
         recentAppsOverlay.animate().duration = animDuration
 
-        // Blur hanya diaktifkan jika grafik High & Android 12+
-        if (prefs.graphicsQuality == 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (prefs.graphicsQuality == 2) {
             controlCenterOverlay.setBackgroundColor(Color.parseColor("#66000000"))
-            recyclerApps.setRenderEffect(RenderEffect.createBlurEffect(25f, 25f, Shader.TileMode.CLAMP))
         } else {
             controlCenterOverlay.setBackgroundColor(Color.parseColor("#D90B0D14"))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                recyclerApps.setRenderEffect(null)
-            }
         }
     }
 
     private fun toggleOverlay(target: View, show: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val blur = show && prefs.graphicsQuality == 2
+            recyclerApps.setRenderEffect(
+                if (blur) RenderEffect.createBlurEffect(25f, 25f, Shader.TileMode.CLAMP) else null
+            )
+        }
         if (prefs.graphicsQuality == 0) {
-            // Tanpa animasi berat untuk HP Low-End
             target.visibility = if (show) View.VISIBLE else View.GONE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) recyclerApps.setRenderEffect(null)
             return
         }
         if (show) {
@@ -210,6 +231,19 @@ class MainActivity : AppCompatActivity() {
         }
         allApps.sortBy { it.label.lowercase() }
         appAdapter.updateData(allApps)
+
+        val picked = mutableListOf<AppModel>()
+        for (key in listOf("dialer", "messag", "chrome", "camera")) {
+            allApps.firstOrNull { it.packageName.contains(key, ignoreCase = true) && it !in picked }
+                ?.let { picked.add(it) }
+        }
+        for (a in allApps) {
+            if (picked.size >= 4) break
+            if (a !in picked) picked.add(a)
+        }
+        dockApps.clear()
+        dockApps.addAll(picked)
+        dockAdapter.updateData(dockApps)
     }
 
     private fun launchApp(app: AppModel) {
@@ -270,6 +304,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 applyGraphicsSettings()
                 appAdapter.notifyDataSetChanged()
+                dockAdapter.notifyDataSetChanged()
             }
             .show()
     }
@@ -286,12 +321,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatusBar() {
-        val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-        txtClock.text = sdf.format(Date())
+        val now = Date()
+        txtClock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
 
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
         val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         txtBattery.text = "$level%"
+
+        batteryRing.level = level
+        txtWidgetBattery.text = "$level%"
+        txtWidgetDay.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now).uppercase()
+        txtWidgetDate.text = SimpleDateFormat("d", Locale.getDefault()).format(now)
     }
 
     override fun onResume() {
