@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
     private fun launchApp(app: AppModel) {
         recentAppsHistory.removeAll { it.packageName == app.packageName }
         recentAppsHistory.add(0, app)
-        if (recentAppsHistory.size > 10) recentAppsHistory.removeLast()
+        if (recentAppsHistory.size > 10) recentAppsHistory.removeAt(recentAppsHistory.lastIndex)
 
         packageManager.getLaunchIntentForPackage(app.packageName)?.let {
             startActivity(it)
@@ -295,11 +295,18 @@ class MainActivity : AppCompatActivity() {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        registerReceiver(statusReceiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(statusReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(statusReceiver, filter)
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        unregisterReceiver(statusReceiver)
+        try {
+            unregisterReceiver(statusReceiver)
+        } catch (e: Exception) {
+        }
     }
 }
