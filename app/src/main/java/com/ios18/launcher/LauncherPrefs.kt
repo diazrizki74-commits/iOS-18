@@ -36,6 +36,11 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getInt("grid_columns", 4)
         set(value) = prefs.edit().putInt("grid_columns", value).apply()
 
+    // Preset Wallpaper (0 = System Wallpaper transparan, 1..4 = gradient iOS)
+    var wallpaperPreset: Int
+        get() = prefs.getInt("wallpaper_preset", 0)
+        set(value) = prefs.edit().putInt("wallpaper_preset", value).apply()
+
     // Status tampil/sembunyi widget di Home
     var showWeatherWidget: Boolean
         get() = prefs.getBoolean("show_weather_widget", true)
