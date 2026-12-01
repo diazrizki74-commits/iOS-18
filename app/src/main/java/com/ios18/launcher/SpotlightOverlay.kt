@@ -22,6 +22,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -44,10 +47,12 @@ class SpotlightOverlay(
     private val blurTargets: List<View>,
     private val allApps: () -> List<AppModel>,
     private val suggestions: () -> List<AppModel>,
-    private val onLaunch: (AppModel) -> Unit
+    private val onLaunch: (AppModel, View?) -> Unit
 ) {
 
     private val dp = activity.resources.displayMetrics.density
+    private val iosSpring = PathInterpolator(0.32f, 0.72f, 0f, 1f)
+
     private val root = FrameLayout(activity)
     private val content = LinearLayout(activity)
     private val searchBar = LinearLayout(activity)
@@ -192,11 +197,44 @@ class SpotlightOverlay(
 
         root.animate().cancel()
         content.animate().cancel()
+        searchBar.animate().cancel()
+
         root.visibility = View.VISIBLE
         root.alpha = 0f
-        content.translationY = -px(40).toFloat()
-        root.animate().alpha(1f).setDuration(200).start()
-        content.animate().translationY(0f).setDuration(220).start()
+
+        content.translationY = -px(48).toFloat()
+        content.scaleX = 0.94f
+        content.scaleY = 0.94f
+        content.alpha = 0f
+
+        searchBar.translationY = px(32).toFloat()
+        searchBar.scaleX = 0.95f
+        searchBar.scaleY = 0.95f
+        searchBar.alpha = 0f
+
+        root.animate()
+            .alpha(1f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        content.animate()
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(300)
+            .setInterpolator(iosSpring)
+            .start()
+
+        searchBar.animate()
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(300)
+            .setInterpolator(iosSpring)
+            .start()
 
         root.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
         root.post {
@@ -220,13 +258,53 @@ class SpotlightOverlay(
         applyBlur(false)
 
         root.animate().cancel()
+        content.animate().cancel()
+        searchBar.animate().cancel()
+
         if (animate) {
-            root.animate().alpha(0f).setDuration(180)
-                .withEndAction { root.visibility = View.GONE }
+            content.animate()
+                .translationY(-px(36).toFloat())
+                .scaleX(0.95f)
+                .scaleY(0.95f)
+                .alpha(0f)
+                .setDuration(190)
+                .setInterpolator(iosSpring)
+                .start()
+
+            searchBar.animate()
+                .translationY(px(28).toFloat())
+                .alpha(0f)
+                .setDuration(190)
+                .setInterpolator(iosSpring)
+                .start()
+
+            root.animate()
+                .alpha(0f)
+                .setDuration(200)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    root.visibility = View.GONE
+                    content.translationY = 0f
+                    content.scaleX = 1f
+                    content.scaleY = 1f
+                    content.alpha = 1f
+                    searchBar.translationY = 0f
+                    searchBar.scaleX = 1f
+                    searchBar.scaleY = 1f
+                    searchBar.alpha = 1f
+                }
                 .start()
         } else {
             root.alpha = 0f
             root.visibility = View.GONE
+            content.translationY = 0f
+            content.scaleX = 1f
+            content.scaleY = 1f
+            content.alpha = 1f
+            searchBar.translationY = 0f
+            searchBar.scaleX = 1f
+            searchBar.scaleY = 1f
+            searchBar.alpha = 1f
         }
     }
 
@@ -238,7 +316,6 @@ class SpotlightOverlay(
                 )
             }
         }
-        // Android < 12: tidak ada blur, hanya redup dari background overlay.
     }
 
     // ---------- Isi ----------
@@ -257,6 +334,32 @@ class SpotlightOverlay(
             if (matches.isNotEmpty()) {
                 content.addView(appCard("Aplikasi", matches, false))
             }
+        }
+    }
+
+    private fun attachBounce(touchView: View, animTarget: View, pressedScale: Float = 0.90f) {
+        touchView.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(95)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    animTarget.animate().cancel()
+                    animTarget.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240)
+                        .setInterpolator(OvershootInterpolator(1.45f))
+                        .start()
+                }
+            }
+            false
         }
     }
 
@@ -343,7 +446,8 @@ class SpotlightOverlay(
             }
         }
 
-        v.setOnClickListener { launch(app) }
+        attachBounce(v, card, 0.89f)
+        v.setOnClickListener { launch(app, card) }
         return v
     }
 
@@ -353,14 +457,23 @@ class SpotlightOverlay(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             background = pill(Color.parseColor("#47FFFFFF"), 22)
-            setPadding(px(16), px(14), px(16), px(14))
+            setPadding(px(14), px(12), px(16), px(12))
             layoutParams = cardParams()
             setOnClickListener { openWeb(q) }
         }
-        card.addView(TextView(activity).apply {
-            text = "\uD83C\uDF10"
-            textSize = 18f
+        val badge = FrameLayout(activity).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#2EFFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(px(30), px(30))
+        }
+        badge.addView(ImageView(activity).apply {
+            setImageResource(android.R.drawable.ic_menu_search)
+            setColorFilter(Color.WHITE)
+            setPadding(px(6), px(6), px(6), px(6))
         })
+        card.addView(badge)
         card.addView(TextView(activity).apply {
             text = "Cari \"$q\" di web"
             setTextColor(Color.WHITE)
@@ -368,14 +481,15 @@ class SpotlightOverlay(
             maxLines = 1
             setPadding(px(12), 0, 0, 0)
         })
+        attachBounce(card, card, 0.96f)
         return card
     }
 
     // ---------- Aksi ----------
 
-    private fun launch(app: AppModel) {
+    private fun launch(app: AppModel, sourceView: View? = null) {
+        onLaunch(app, sourceView)
         hide(false)
-        onLaunch(app)
     }
 
     private fun openWeb(q: String) {
