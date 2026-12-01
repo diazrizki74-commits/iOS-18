@@ -27,7 +27,6 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean("large_icons", false)
         set(value) = prefs.edit().putBoolean("large_icons", value).apply()
 
-    // Sembunyikan nama aplikasi di Home (default true biar bersih seperti iOS Liquid Glass)
     var hideLabels: Boolean
         get() = prefs.getBoolean("hide_labels", true)
         set(value) = prefs.edit().putBoolean("hide_labels", value).apply()
@@ -36,7 +35,6 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getInt("grid_columns", 4)
         set(value) = prefs.edit().putInt("grid_columns", value).apply()
 
-    // Preset Wallpaper (0 = System Wallpaper transparan, 1..4 = gradient iOS)
     var wallpaperPreset: Int
         get() = prefs.getInt("wallpaper_preset", 0)
         set(value) = prefs.edit().putInt("wallpaper_preset", value).apply()
@@ -94,6 +92,36 @@ class LauncherPrefs(context: Context) {
     var onboardingDone: Boolean
         get() = prefs.getBoolean("onboarding_done", false)
         set(value) = prefs.edit().putBoolean("onboarding_done", value).apply()
+
+    // Ukuran ikon per aplikasi: 0 = 1x1, 1 = Wide 2x1, 2 = Tall 1x2, 3 = Large 2x2
+    fun getIconSizeType(pkg: String): Int = prefs.getInt("icon_size_$pkg", 0)
+
+    fun setIconSizeType(pkg: String, type: Int) {
+        prefs.edit().putInt("icon_size_$pkg", type).apply()
+    }
+
+    // Urutan ikon Home & daftar Dock permanen
+    fun loadHomeOrder(): List<String> = loadStringList("home_order")
+
+    fun saveHomeOrder(order: List<String>) = saveStringList("home_order", order)
+
+    fun loadDockPackages(): List<String> = loadStringList("dock_packages")
+
+    fun saveDockPackages(pkgs: List<String>) = saveStringList("dock_packages", pkgs)
+
+    private fun loadStringList(key: String): List<String> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.getString(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveStringList(key: String, list: List<String>) {
+        prefs.edit().putString(key, JSONArray(list).toString()).apply()
+    }
 
     fun loadFolders(): LinkedHashMap<String, MutableList<String>> {
         val out = LinkedHashMap<String, MutableList<String>>()
