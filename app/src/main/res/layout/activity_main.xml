@@ -8,29 +8,40 @@
         android:id="@+id/homePager"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="44dp"
-        android:layout_marginBottom="160dp" />
+        android:layout_marginTop="48dp" />
 
+    <!-- Top bar saat Edit Mode: Cancel + Mata di kiri, Done di kanan -->
     <LinearLayout
+        android:id="@+id/topEditBar"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:visibility="gone">
 
         <TextView
-            android:id="@+id/btnSettings"
+            android:id="@+id/btnCancel"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#44FFFFFF"
-            android:paddingStart="12dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="3dp"
-            android:text="Pengaturan"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="Cancel"
             android:textColor="#FFFFFF"
-            android:visibility="gone" />
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/btnEye"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="8dp"
+            android:padding="7dp"
+            android:src="@android:drawable/ic_menu_view"
+            android:tint="#FFFFFF" />
 
         <View
             android:layout_width="0dp"
@@ -40,28 +51,30 @@
         <TextView
             android:id="@+id/btnDone"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#44FFFFFF"
-            android:paddingStart="12dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="3dp"
-            android:text="Selesai"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:text="Done"
             android:textColor="#FFFFFF"
-            android:visibility="gone" />
+            android:textSize="14sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Area bawah: Pil Search + (+) dan Dock / Edit Dock -->
     <LinearLayout
         android:id="@+id/dockArea"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginBottom="26dp"
+        android:layout_marginBottom="24dp"
         android:orientation="vertical">
 
         <FrameLayout
+            android:id="@+id/searchBarHolder"
             android:layout_width="match_parent"
-            android:layout_height="32dp">
+            android:layout_height="36dp"
+            android:layout_marginBottom="6dp">
 
             <LinearLayout
                 android:id="@+id/pageDots"
@@ -70,19 +83,38 @@
                 android:gravity="center"
                 android:orientation="horizontal" />
 
-            <TextView
-                android:id="@+id/searchPill"
+            <LinearLayout
+                android:id="@+id/searchPillRow"
                 android:layout_width="wrap_content"
-                android:layout_height="26dp"
+                android:layout_height="match_parent"
                 android:layout_gravity="center"
-                android:drawablePadding="6dp"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="14dp"
-                android:text="Cari"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/searchPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:drawablePadding="6dp"
+                    android:gravity="center"
+                    android:paddingStart="13dp"
+                    android:paddingEnd="15dp"
+                    android:text="Search"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnQuickAdd"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="8dp"
+                    android:gravity="center"
+                    android:text="+"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </FrameLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -93,6 +125,119 @@
             android:layout_marginEnd="12dp"
             android:background="@drawable/dock_bg"
             android:padding="6dp" />
+
+        <!-- Bottom bar saat Edit Mode: Wallpaper, Home, Widget, Settings -->
+        <LinearLayout
+            android:id="@+id/editDockBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="14dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/editBtnWallpaper"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/iconEditWallpaper"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:padding="13dp"
+                    android:src="@android:drawable/ic_menu_gallery"
+                    android:tint="#FFFFFF" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Wallpaper"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/editBtnHome"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/iconEditHome"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:padding="13dp"
+                    android:src="@android:drawable/ic_menu_compass"
+                    android:tint="#FFFFFF" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Home"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/editBtnWidget"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/iconEditWidget"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:padding="13dp"
+                    android:src="@android:drawable/ic_menu_agenda"
+                    android:tint="#FFFFFF" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Widget"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/editBtnSettings"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/iconEditSettings"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:padding="13dp"
+                    android:src="@android:drawable/ic_menu_preferences"
+                    android:tint="#FFFFFF" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Settings"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <View
