@@ -207,8 +207,9 @@ class HomePagerAdapter(
                     prefs.showToolsWidget || prefs.showMusicWidget
                 )
             val targetAppSlots = if (hasWidget) cols * 3 else cols * 5
-            val usedAppSlots = apps.sumOf {
-                when (prefs.getIconSizeType(it.packageName)) {
+            var usedAppSlots = 0
+            for (app in apps) {
+                usedAppSlots += when (prefs.getIconSizeType(app.packageName)) {
                     1, 2 -> 2
                     3 -> 4
                     else -> 1
