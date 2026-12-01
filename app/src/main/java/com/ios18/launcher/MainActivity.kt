@@ -1,5 +1,6 @@
 package com.ios18.launcher
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -21,6 +22,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
@@ -72,6 +76,7 @@ class MainActivity : AppCompatActivity() {
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val showPillRunnable = Runnable { setPillMode(true) }
+    private val iosSpringInterpolator = PathInterpolator(0.32f, 0.72f, 0f, 1f)
 
     private var libMode = 0
     private var libShowSuggest = true
@@ -82,11 +87,12 @@ class MainActivity : AppCompatActivity() {
     private var libToggle: View? = null
     private var libRecycler: RecyclerView? = null
     private var folderOverlay: View? = null
+    private var folderPanelView: View? = null
 
     private val libraryAdapter: LibraryAdapter by lazy {
         LibraryAdapter(
             prefs = prefs,
-            onAppClick = { app -> launchApp(app) },
+            onAppClick = { app, anchor -> launchApp(app, anchor) },
             onAppLongClick = { app, anchor -> contextMenu.showLibraryMenu(app, anchor) },
             onFolderOpen = { title, apps -> showLibraryFolderPopup(title, apps) }
         )
@@ -122,7 +128,7 @@ class MainActivity : AppCompatActivity() {
                     spotlight.isShowing -> spotlight.hide()
                     editMode -> setEditMode(false)
                     libQuery.isNotEmpty() -> libSearch?.setText("")
-                    homePager.currentItem != 0 -> homePager.currentItem = 0
+                    homePager.currentItem != 0 -> homePager.setCurrentItem(0, true)
                 }
             }
         })
@@ -153,6 +159,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun isLandscape(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // ---------- Helper animasi sentuh ala iOS 18 ----------
+
+    private fun attachSpringPress(target: View, pressedScale: Float = 0.91f) {
+        target.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(105)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240)
+                        .setInterpolator(OvershootInterpolator(1.35f))
+                        .start()
+                }
+            }
+            false
+        }
+    }
 
     // ---------- Wallpaper background ----------
 
@@ -245,13 +279,20 @@ class MainActivity : AppCompatActivity() {
             it.setBounds(0, 0, s, s)
             searchPill.setCompoundDrawablesRelative(it, null, null, null)
         }
+        attachSpringPress(searchPill, 0.92f)
+        attachSpringPress(btnQuickAdd, 0.88f)
+
         searchPill.setOnClickListener { spotlight.show() }
         btnQuickAdd.setOnClickListener { setEditMode(true) }
 
         applySearchPillLayout()
 
         searchPillRow.alpha = 1f
+        searchPillRow.scaleX = 1f
+        searchPillRow.scaleY = 1f
         pageDots.alpha = 0f
+        pageDots.scaleX = 0.9f
+        pageDots.scaleY = 0.9f
     }
 
     private fun applySearchPillLayout() {
@@ -292,6 +333,20 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.iconEditWidget).background = glassCircle("#42FFFFFF")
         findViewById<View>(R.id.iconEditSettings).background = glassCircle("#42FFFFFF")
 
+        attachSpringPress(btnCancel, 0.91f)
+        attachSpringPress(btnEye, 0.88f)
+        attachSpringPress(btnDone, 0.91f)
+
+        val btnWall = findViewById<View>(R.id.editBtnWallpaper)
+        val btnHome = findViewById<View>(R.id.editBtnHome)
+        val btnWidget = findViewById<View>(R.id.editBtnWidget)
+        val btnSettings = findViewById<View>(R.id.editBtnSettings)
+
+        attachSpringPress(btnWall, 0.90f)
+        attachSpringPress(btnHome, 0.90f)
+        attachSpringPress(btnWidget, 0.90f)
+        attachSpringPress(btnSettings, 0.90f)
+
         btnCancel.setOnClickListener { setEditMode(false) }
         btnDone.setOnClickListener { setEditMode(false) }
         btnEye.setOnClickListener {
@@ -304,19 +359,19 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
-        findViewById<View>(R.id.editBtnWallpaper).setOnClickListener {
+        btnWall.setOnClickListener {
             editSheets.dismiss()
             settingsOverlay.showWallpaperCarousel()
         }
-        findViewById<View>(R.id.editBtnHome).setOnClickListener {
+        btnHome.setOnClickListener {
             settingsOverlay.dismiss()
             editSheets.showHomeFloatingMenu()
         }
-        findViewById<View>(R.id.editBtnWidget).setOnClickListener {
+        btnWidget.setOnClickListener {
             settingsOverlay.dismiss()
             editSheets.showWidgetBottomSheet()
         }
-        findViewById<View>(R.id.editBtnSettings).setOnClickListener {
+        btnSettings.setOnClickListener {
             editSheets.dismiss()
             settingsOverlay.showSettings()
         }
@@ -325,10 +380,27 @@ class MainActivity : AppCompatActivity() {
     private fun setPillMode(pill: Boolean) {
         searchPillRow.animate().cancel()
         pageDots.animate().cancel()
-        searchPillRow.animate().alpha(if (pill) 1f else 0f).setDuration(160).start()
-        pageDots.animate().alpha(if (pill) 0f else 1f).setDuration(160).start()
+
+        searchPillRow.animate()
+            .alpha(if (pill) 1f else 0f)
+            .scaleX(if (pill) 1f else 0.88f)
+            .scaleY(if (pill) 1f else 0.88f)
+            .setDuration(240)
+            .setInterpolator(iosSpringInterpolator)
+            .start()
+
+        pageDots.animate()
+            .alpha(if (pill) 0f else 1f)
+            .scaleX(if (pill) 0.88f else 1f)
+            .scaleY(if (pill) 0.88f else 1f)
+            .setDuration(240)
+            .setInterpolator(iosSpringInterpolator)
+            .start()
+
         searchPill.isClickable = pill
         btnQuickAdd.isClickable = pill
+        searchPill.isEnabled = pill
+        btnQuickAdd.isEnabled = pill
     }
 
     private fun hasActiveWidget(): Boolean =
@@ -468,7 +540,7 @@ class MainActivity : AppCompatActivity() {
             pages = listOf(emptyList()),
             prefs = prefs,
             spanCount = { if (isLandscape()) 6 else prefs.gridColumns },
-            onAppClick = { app -> if (!editMode) launchApp(app) },
+            onAppClick = { app, anchor -> if (!editMode) launchApp(app, anchor) },
             onAppLongClick = { app, anchor ->
                 if (!editMode) contextMenu.showHomeMenu(app, anchor, isInDock = false)
             },
@@ -482,6 +554,17 @@ class MainActivity : AppCompatActivity() {
         )
         homePager.adapter = pagerAdapter
         homePager.offscreenPageLimit = 2
+
+        // Efek depth & scale halus ala swipe halaman iOS 18
+        homePager.setPageTransformer { page, position ->
+            val clamped = position.coerceIn(-1f, 1f)
+            val p = abs(clamped)
+            val scale = 1f - 0.055f * p
+            page.scaleX = scale
+            page.scaleY = scale
+            page.alpha = 1f - 0.32f * p
+            page.translationX = -clamped * page.width * 0.05f
+        }
 
         homePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -519,7 +602,7 @@ class MainActivity : AppCompatActivity() {
         dockAdapter = AppAdapter(
             apps = dockApps,
             prefs = prefs,
-            onAppClick = { app, _ -> if (!editMode) launchApp(app) },
+            onAppClick = { app, anchor -> if (!editMode) launchApp(app, anchor) },
             onAppLongClick = { app, anchor ->
                 if (!editMode) contextMenu.showHomeMenu(app, anchor, isInDock = true)
             },
@@ -538,7 +621,7 @@ class MainActivity : AppCompatActivity() {
             blurTargets = listOf(homePager, dockArea),
             allApps = { allApps },
             suggestions = { recentAppsHistory },
-            onLaunch = { app -> launchApp(app) }
+            onLaunch = { app, anchor -> launchApp(app, anchor) }
         )
 
         setupSearchPill()
@@ -683,6 +766,7 @@ class MainActivity : AppCompatActivity() {
         libCancel = cancel
         libToggle = toggle
         toggle.background = glassCircle("#3DFFFFFF")
+        attachSpringPress(toggle, 0.88f)
 
         if (rv.adapter == null) {
             rv.layoutManager = GridLayoutManager(this, 2)
@@ -784,6 +868,9 @@ class MainActivity : AppCompatActivity() {
             background = glassPill("#CC262E3D", 28f, "#4DFFFFFF")
             setPadding(px(16), px(18), px(16), px(18))
             isClickable = true
+            scaleX = 0.84f
+            scaleY = 0.84f
+            alpha = 0f
         }
         panel.addView(TextView(this).apply {
             text = title
@@ -799,9 +886,9 @@ class MainActivity : AppCompatActivity() {
             adapter = AppAdapter(
                 apps = apps,
                 prefs = prefs,
-                onAppClick = { app, _ ->
+                onAppClick = { app, anchor ->
                     closeLibraryFolderPopup()
-                    launchApp(app)
+                    launchApp(app, anchor)
                 },
                 onAppLongClick = { app, anchor ->
                     closeLibraryFolderPopup()
@@ -836,15 +923,38 @@ class MainActivity : AppCompatActivity() {
             )
         )
         folderOverlay = overlay
-        overlay.animate().alpha(1f).setDuration(170).start()
+        folderPanelView = panel
+
+        overlay.animate().alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        panel.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(290)
+            .setInterpolator(OvershootInterpolator(1.18f))
+            .start()
     }
 
     private fun closeLibraryFolderPopup() {
         val v = folderOverlay ?: return
+        val p = folderPanelView
         folderOverlay = null
-        v.animate().alpha(0f).setDuration(140).withEndAction {
-            (v.parent as? ViewGroup)?.removeView(v)
-        }.start()
+        folderPanelView = null
+        p?.animate()?.cancel()
+        p?.animate()
+            ?.scaleX(0.88f)
+            ?.scaleY(0.88f)
+            ?.alpha(0f)
+            ?.setDuration(180)
+            ?.setInterpolator(iosSpringInterpolator)
+            ?.start()
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(190)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { (v.parent as? ViewGroup)?.removeView(v) }
+            .start()
     }
 
     private fun saveLibPrefs() {
@@ -913,16 +1023,99 @@ class MainActivity : AppCompatActivity() {
         editMode = on
         pagerAdapter.editMode = on
         pagerAdapter.refresh()
-        topEditBar.visibility = if (on) View.VISIBLE else View.GONE
-        searchBarHolder.visibility = if (on) View.GONE else View.VISIBLE
-        dockRecycler.visibility = if (on) View.GONE else View.VISIBLE
-        editDockBar.visibility = if (on) View.VISIBLE else View.GONE
+
+        val dp = resources.displayMetrics.density
+        topEditBar.animate().cancel()
+        editDockBar.animate().cancel()
+        searchBarHolder.animate().cancel()
+        dockRecycler.animate().cancel()
+
         if (on) {
+            topEditBar.visibility = View.VISIBLE
+            topEditBar.alpha = 0f
+            topEditBar.translationY = -16f * dp
+            topEditBar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(260)
+                .setInterpolator(iosSpringInterpolator)
+                .start()
+
+            editDockBar.visibility = View.VISIBLE
+            editDockBar.alpha = 0f
+            editDockBar.translationY = 22f * dp
+            editDockBar.scaleX = 0.94f
+            editDockBar.scaleY = 0.94f
+            editDockBar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(290)
+                .setInterpolator(iosSpringInterpolator)
+                .start()
+
+            searchBarHolder.animate()
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(170)
+                .withEndAction { if (editMode) searchBarHolder.visibility = View.GONE }
+                .start()
+
+            dockRecycler.animate()
+                .alpha(0f)
+                .scaleX(0.94f)
+                .scaleY(0.94f)
+                .setDuration(170)
+                .withEndAction { if (editMode) dockRecycler.visibility = View.GONE }
+                .start()
+
             if (homePager.currentItem == pagerAdapter.itemCount - 1 && pagerAdapter.itemCount > 1) {
-                homePager.currentItem = 0
+                homePager.setCurrentItem(0, true)
             }
             applyDockProgress(0f)
         } else {
+            topEditBar.animate()
+                .alpha(0f)
+                .translationY(-14f * dp)
+                .setDuration(190)
+                .setInterpolator(iosSpringInterpolator)
+                .withEndAction { if (!editMode) topEditBar.visibility = View.GONE }
+                .start()
+
+            editDockBar.animate()
+                .alpha(0f)
+                .translationY(18f * dp)
+                .setDuration(190)
+                .setInterpolator(iosSpringInterpolator)
+                .withEndAction { if (!editMode) editDockBar.visibility = View.GONE }
+                .start()
+
+            searchBarHolder.visibility = View.VISIBLE
+            searchBarHolder.alpha = 0f
+            searchBarHolder.scaleX = 0.92f
+            searchBarHolder.scaleY = 0.92f
+            searchBarHolder.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(iosSpringInterpolator)
+                .start()
+
+            dockRecycler.visibility = View.VISIBLE
+            dockRecycler.alpha = 0f
+            dockRecycler.scaleX = 0.94f
+            dockRecycler.scaleY = 0.94f
+            dockRecycler.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(iosSpringInterpolator)
+                .start()
+
             syncDockToCurrentPage()
         }
     }
@@ -966,15 +1159,28 @@ class MainActivity : AppCompatActivity() {
         pageDots.removeAllViews()
         val density = resources.displayMetrics.density
         val size = (7 * density).toInt()
+        val activeWidth = (18 * density).toInt()
         val margin = (4 * density).toInt()
         for (i in 0 until count) {
+            val isSelected = i == selected
             val dot = View(this)
-            val lp = LinearLayout.LayoutParams(size, size)
+            val lp = LinearLayout.LayoutParams(if (isSelected) activeWidth else size, size)
             lp.setMargins(margin, 0, margin, 0)
             dot.layoutParams = lp
             dot.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (i == selected) Color.WHITE else Color.parseColor("#66FFFFFF"))
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = size / 2f
+                setColor(if (isSelected) Color.WHITE else Color.parseColor("#66FFFFFF"))
+            }
+            if (isSelected) {
+                dot.scaleX = 0.72f
+                dot.scaleY = 0.72f
+                dot.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(240)
+                    .setInterpolator(OvershootInterpolator(1.8f))
+                    .start()
             }
             pageDots.addView(dot)
         }
@@ -1039,13 +1245,37 @@ class MainActivity : AppCompatActivity() {
         rebuildHome()
     }
 
-    private fun launchApp(app: AppModel) {
+    private fun launchApp(app: AppModel, sourceView: View? = null) {
         recentAppsHistory.removeAll { it.packageName == app.packageName }
         recentAppsHistory.add(0, app)
         if (recentAppsHistory.size > 10) recentAppsHistory.removeAt(recentAppsHistory.lastIndex)
-        packageManager.getLaunchIntentForPackage(app.packageName)?.let {
-            startActivity(it)
+
+        val launchIntent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return
+        if (sourceView != null && sourceView.width > 0 && sourceView.height > 0) {
+            sourceView.animate().cancel()
+            sourceView.animate()
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(75)
+                .withEndAction {
+                    sourceView.scaleX = 1f
+                    sourceView.scaleY = 1f
+                }
+                .start()
+            try {
+                val opts = ActivityOptions.makeClipRevealAnimation(
+                    sourceView,
+                    0,
+                    0,
+                    sourceView.width,
+                    sourceView.height
+                )
+                startActivity(launchIntent, opts.toBundle())
+                return
+            } catch (_: Exception) {
+            }
         }
+        startActivity(launchIntent)
     }
 
     override fun onResume() {
