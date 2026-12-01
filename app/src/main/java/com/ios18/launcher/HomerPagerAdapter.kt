@@ -22,9 +22,11 @@ import android.widget.TextClock
 import android.widget.TextView
 import androidx.cardview.widget.CardView
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Collections
 import java.util.Locale
 
 class HomePagerAdapter(
@@ -36,6 +38,7 @@ class HomePagerAdapter(
     private val onRemoveClick: (AppModel) -> Unit,
     private val onBackgroundLongClick: () -> Unit,
     private val onWidgetAction: (String) -> Unit,
+    private val onPageReordered: (Int, List<AppModel>) -> Unit,
     private val bindLibrary: (View) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -80,7 +83,7 @@ class HomePagerAdapter(
 
         val rv = holder.recycler
         val cols = spanCount()
-        val cells = buildCellsForPage(position, pages[position])
+        val cells = buildCellsForPage(position, pages[position], cols).toMutableList()
 
         val halfWidgets = cells.filter {
             it is HomeCell.Weather || it is HomeCell.Battery ||
@@ -104,7 +107,13 @@ class HomePagerAdapter(
                 if (pos !in cells.indices) return 1
                 val cell = cells[pos]
                 if (cell is HomeCell.Music) return cols
-                if (cell is HomeCell.App) return 1
+                if (cell is HomeCell.EmptySlot) return 1
+                if (cell is HomeCell.App) {
+                    return when (cell.sizeType) {
+                        1, 3 -> 2.coerceAtMost(cols)
+                        else -> 1
+                    }
+                }
 
                 val idx = halfWidgets.indexOf(cell)
                 val isLastOdd = (idx == halfWidgets.lastIndex) && (halfWidgets.size % 2 == 1)
@@ -117,13 +126,71 @@ class HomePagerAdapter(
         }
         rv.layoutManager = gm
         rv.adapter = gridAdapter
+
+        // Pasang ItemTouchHelper untuk Drag & Drop ikon saat Edit Mode
+        (rv.tag as? ItemTouchHelper)?.attachToRecyclerView(null)
+        val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+            0
+        ) {
+            override fun isLongPressDragEnabled(): Boolean = editMode
+
+            override fun getDragDirs(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
+                if (!editMode) return 0
+                val pos = viewHolder.bindingAdapterPosition
+                if (pos !in cells.indices || cells[pos] !is HomeCell.App) return 0
+                return super.getDragDirs(recyclerView, viewHolder)
+            }
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    rv.parent?.requestDisallowInterceptTouchEvent(true)
+                    (viewHolder as? HomePageGridAdapter.AppHolder)?.wiggle?.cancel()
+                    viewHolder.itemView.rotation = 0f
+                    viewHolder.itemView.animate().scaleX(1.13f).scaleY(1.13f).alpha(0.92f).setDuration(120).start()
+                }
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from !in cells.indices || to !in cells.indices) return false
+                if (cells[from] !is HomeCell.App || cells[to] !is HomeCell.App) return false
+
+                if (from < to) {
+                    for (i in from until to) Collections.swap(cells, i, i + 1)
+                } else {
+                    for (i in from downTo to + 1) Collections.swap(cells, i, i - 1)
+                }
+                gridAdapter.notifyItemMoved(from, to)
+                return true
+            }
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                rv.parent?.requestDisallowInterceptTouchEvent(false)
+                viewHolder.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                val reordered = cells.filterIsInstance<HomeCell.App>().map { it.app }
+                onPageReordered(position, reordered)
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
+        })
+        helper.attachToRecyclerView(rv)
+        rv.tag = helper
+
         rv.setOnLongClickListener {
             onBackgroundLongClick()
             true
         }
     }
 
-    private fun buildCellsForPage(position: Int, apps: List<AppModel>): List<HomeCell> {
+    private fun buildCellsForPage(position: Int, apps: List<AppModel>, cols: Int): List<HomeCell> {
         val list = mutableListOf<HomeCell>()
         if (position == 0) {
             if (prefs.showWeatherWidget) list.add(HomeCell.Weather)
@@ -133,7 +200,29 @@ class HomePagerAdapter(
             if (prefs.showToolsWidget) list.add(HomeCell.Tools)
             if (prefs.showMusicWidget) list.add(HomeCell.Music)
         }
-        apps.forEach { list.add(HomeCell.App(it)) }
+        apps.forEach { app ->
+            list.add(HomeCell.App(app, prefs.getIconSizeType(app.packageName)))
+        }
+
+        // Saat Edit Mode, tampilkan slot grid kosong seperti di video (menit 00:22-00:25)
+        if (editMode) {
+            val hasWidget = position == 0 && (
+                prefs.showWeatherWidget || prefs.showBatteryWidget ||
+                    prefs.showClockWidget || prefs.showCalendarWidget ||
+                    prefs.showToolsWidget || prefs.showMusicWidget
+                )
+            val targetAppSlots = if (hasWidget) cols * 3 else cols * 5
+            val usedAppSlots = apps.sumOf {
+                when (prefs.getIconSizeType(it.packageName)) {
+                    1 -> 2
+                    2 -> 2
+                    3 -> 4
+                    else -> 1
+                }
+            }
+            val emptyCount = (targetAppSlots - usedAppSlots).coerceAtLeast(0)
+            repeat(emptyCount) { list.add(HomeCell.EmptySlot) }
+        }
         return list
     }
 
@@ -156,11 +245,12 @@ private sealed class HomeCell {
     object Calendar : HomeCell()
     object Tools : HomeCell()
     object Music : HomeCell()
-    data class App(val app: AppModel) : HomeCell()
+    object EmptySlot : HomeCell()
+    data class App(val app: AppModel, val sizeType: Int) : HomeCell()
 }
 
 private class HomePageGridAdapter(
-    private val cells: List<HomeCell>,
+    private val cells: MutableList<HomeCell>,
     private val prefs: LauncherPrefs,
     private val editMode: Boolean,
     private val onAppClick: (AppModel) -> Unit,
@@ -178,12 +268,15 @@ private class HomePageGridAdapter(
         var wiggle: ObjectAnimator? = null
     }
 
+    class EmptyHolder(val box: FrameLayout) : RecyclerView.ViewHolder(box)
+
     class WidgetHolder(val container: FrameLayout) : RecyclerView.ViewHolder(container) {
         var wiggle: ObjectAnimator? = null
     }
 
     override fun getItemViewType(position: Int): Int = when (cells[position]) {
         is HomeCell.App -> 0
+        is HomeCell.EmptySlot -> 7
         is HomeCell.Weather -> 1
         is HomeCell.Battery -> 2
         is HomeCell.Clock -> 3
@@ -193,11 +286,35 @@ private class HomePageGridAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val ctx = parent.context
         if (viewType == 0) {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
+            val v = LayoutInflater.from(ctx).inflate(R.layout.item_app, parent, false)
             return AppHolder(v)
         }
-        val container = FrameLayout(parent.context).apply {
+        if (viewType == 7) {
+            val dp = ctx.resources.displayMetrics.density
+            val box = FrameLayout(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (74 * dp).toInt()
+                )
+                setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+            }
+            val slot = View(ctx).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#12FFFFFF"))
+                    setStroke((1 * dp).toInt().coerceAtLeast(1), Color.parseColor("#47FFFFFF"))
+                    cornerRadius = 16f * dp
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    (58 * dp).toInt(),
+                    (58 * dp).toInt()
+                ).apply { gravity = Gravity.CENTER }
+            }
+            box.addView(slot)
+            return EmptyHolder(box)
+        }
+        val container = FrameLayout(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -211,7 +328,7 @@ private class HomePageGridAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val cell = cells[position]
         if (holder is AppHolder && cell is HomeCell.App) {
-            bindApp(holder, cell.app, position)
+            bindApp(holder, cell.app, cell.sizeType, position)
             return
         }
         if (holder is WidgetHolder) {
@@ -219,18 +336,40 @@ private class HomePageGridAdapter(
         }
     }
 
-    private fun bindApp(holder: AppHolder, app: AppModel, position: Int) {
+    private fun bindApp(holder: AppHolder, app: AppModel, sizeType: Int, position: Int) {
         holder.txtLabel.text = app.label
         holder.imgIcon.setImageDrawable(app.icon)
 
         val density = holder.itemView.context.resources.displayMetrics.density
-        val iconSizePx = ((if (prefs.isLargeIcons) 66 else 56) * density).toInt()
-        holder.cardIcon.layoutParams.width = iconSizePx
-        holder.cardIcon.layoutParams.height = iconSizePx
+        val baseSize = if (prefs.isLargeIcons) 66 else 56
+        val lp = holder.cardIcon.layoutParams
+        when (sizeType) {
+            1 -> { // Wide 2x1
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = (62 * density).toInt()
+                holder.cardIcon.radius = 18f * density
+            }
+            2 -> { // Tall 1x2
+                lp.width = (62 * density).toInt()
+                lp.height = (138 * density).toInt()
+                holder.cardIcon.radius = 18f * density
+            }
+            3 -> { // Large 2x2
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = (138 * density).toInt()
+                holder.cardIcon.radius = 24f * density
+            }
+            else -> { // 1x1 standar
+                lp.width = (baseSize * density).toInt()
+                lp.height = (baseSize * density).toInt()
+                holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
+            }
+        }
+        holder.cardIcon.layoutParams = lp
         holder.cardIcon.requestLayout()
-        holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
+
         holder.txtLabel.visibility =
-            if (prefs.isLargeIcons || prefs.hideLabels) View.GONE else View.VISIBLE
+            if (prefs.isLargeIcons || prefs.hideLabels || sizeType != 0) View.GONE else View.VISIBLE
 
         when (prefs.iconThemeMode) {
             0 -> {
@@ -254,11 +393,16 @@ private class HomePageGridAdapter(
         holder.itemView.rotation = 0f
 
         if (editMode) {
+            holder.itemView.background = GradientDrawable().apply {
+                setColor(Color.parseColor("#12FFFFFF"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#47FFFFFF"))
+                cornerRadius = 18f * density
+            }
             holder.btnRemove.visibility = View.VISIBLE
             (holder.btnRemove as? CardView)?.setCardBackgroundColor(Color.parseColor("#CC48484C"))
             holder.btnRemove.translationX = -24f * density
             holder.btnRemove.setOnClickListener { onRemoveClick(app) }
-            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.6f, 1.6f).apply {
+            holder.wiggle = ObjectAnimator.ofFloat(holder.itemView, "rotation", -1.4f, 1.4f).apply {
                 duration = 115L + (position % 4) * 12L
                 repeatCount = ObjectAnimator.INFINITE
                 repeatMode = ObjectAnimator.REVERSE
@@ -266,13 +410,14 @@ private class HomePageGridAdapter(
                 start()
             }
         } else {
+            holder.itemView.background = null
             holder.btnRemove.visibility = View.GONE
             holder.btnRemove.setOnClickListener(null)
         }
 
         holder.itemView.setOnClickListener { onAppClick(app) }
         holder.itemView.setOnLongClickListener {
-            onAppLongClick(app, holder.itemView)
+            if (!editMode) onAppLongClick(app, holder.cardIcon)
             true
         }
     }
@@ -345,269 +490,4 @@ private class HomePageGridAdapter(
                 val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                 val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 
-                val ringWrap = FrameLayout(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(px(48), px(48))
-                }
-                ringWrap.addView(BatteryRingView(ctx).apply {
-                    level = pct
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                })
-                ringWrap.addView(TextView(ctx).apply {
-                    text = "⚡"
-                    textSize = 13f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                })
-
-                card.addView(ringWrap)
-                card.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                })
-                card.addView(TextView(ctx).apply {
-                    text = "$pct%"
-                    setTextColor(Color.WHITE)
-                    textSize = 30f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-            }
-
-            is HomeCell.Clock -> {
-                card.addView(TextView(ctx).apply {
-                    text = "CLOCK"
-                    setTextColor(Color.parseColor("#B3FFFFFF"))
-                    textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                card.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                })
-                card.addView(TextClock(ctx).apply {
-                    format12Hour = "HH:mm"
-                    format24Hour = "HH:mm"
-                    setTextColor(Color.WHITE)
-                    textSize = 34f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                val dateFmt = SimpleDateFormat("EEE, d MMM", Locale("id", "ID"))
-                card.addView(TextView(ctx).apply {
-                    text = dateFmt.format(Calendar.getInstance().time)
-                    setTextColor(Color.parseColor("#CCFFFFFF"))
-                    textSize = 12f
-                })
-            }
-
-            is HomeCell.Calendar -> {
-                val cal = Calendar.getInstance()
-                val dayName = SimpleDateFormat("EEEE", Locale("id", "ID")).format(cal.time)
-                val dayNum = cal.get(Calendar.DAY_OF_MONTH).toString()
-                val monthYear = SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(cal.time)
-
-                card.addView(TextView(ctx).apply {
-                    text = dayName.uppercase()
-                    setTextColor(Color.parseColor("#FFFF453A"))
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                card.addView(TextView(ctx).apply {
-                    text = dayNum
-                    setTextColor(Color.WHITE)
-                    textSize = 38f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                card.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                })
-                card.addView(TextView(ctx).apply {
-                    text = monthYear
-                    setTextColor(Color.parseColor("#CCFFFFFF"))
-                    textSize = 12f
-                })
-            }
-
-            is HomeCell.Tools -> {
-                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val mem = ActivityManager.MemoryInfo()
-                am.getMemoryInfo(mem)
-                val availGb = mem.availMem / (1024.0 * 1024.0 * 1024.0)
-                val totalGb = mem.totalMem / (1024.0 * 1024.0 * 1024.0)
-
-                card.addView(TextView(ctx).apply {
-                    text = "TOOLS"
-                    setTextColor(Color.parseColor("#B3FFFFFF"))
-                    textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                card.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                })
-                card.addView(TextView(ctx).apply {
-                    text = String.format(Locale.US, "%.1f GB", availGb)
-                    setTextColor(Color.WHITE)
-                    textSize = 26f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                card.addView(TextView(ctx).apply {
-                    text = String.format(Locale.US, "RAM bebas dari %.1f GB", totalGb)
-                    setTextColor(Color.parseColor("#CCFFFFFF"))
-                    textSize = 12f
-                })
-            }
-
-            is HomeCell.Music -> {
-                val art = FrameLayout(ctx).apply {
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#4DFFFFFF"))
-                        setStroke(px(1).coerceAtLeast(1), Color.parseColor("#55FFFFFF"))
-                        cornerRadius = 12f * dp
-                    }
-                    layoutParams = LinearLayout.LayoutParams(px(46), px(46))
-                }
-                art.addView(TextView(ctx).apply {
-                    text = "♫"
-                    textSize = 20f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                })
-
-                val info = LinearLayout(ctx).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .also { it.marginStart = px(12) }
-                }
-                info.addView(TextView(ctx).apply {
-                    text = "Now Playing"
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                info.addView(TextView(ctx).apply {
-                    text = "Ketuk untuk putar musik di HP"
-                    setTextColor(Color.parseColor("#CCFFFFFF"))
-                    textSize = 12f
-                    maxLines = 1
-                })
-                card.addView(art)
-                card.addView(info)
-            }
-
-            else -> Unit
-        }
-
-        holder.container.addView(card)
-
-        if (editMode) {
-            val removeBtn = TextView(ctx).apply {
-                text = "–"
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#CC48484C"))
-                    setStroke(px(1).coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
-                }
-                layoutParams = FrameLayout.LayoutParams(px(24), px(24)).also {
-                    it.gravity = Gravity.TOP or Gravity.START
-                }
-                setOnClickListener { onWidgetAction("remove:$widgetKey") }
-            }
-
-            val arrows = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#47FFFFFF"))
-                    setStroke(px(1).coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
-                    cornerRadius = 12f * dp
-                }
-                layoutParams = FrameLayout.LayoutParams(px(52), px(24)).also {
-                    it.gravity = Gravity.TOP or Gravity.END
-                    it.marginEnd = px(6)
-                    it.topMargin = px(2)
-                }
-            }
-            arrows.addView(TextView(ctx).apply {
-                text = "‹"
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener { onWidgetAction("prev:$widgetKey") }
-            })
-            arrows.addView(TextView(ctx).apply {
-                text = "›"
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener { onWidgetAction("next:$widgetKey") }
-            })
-
-            holder.container.addView(removeBtn)
-            holder.container.addView(arrows)
-
-            holder.wiggle = ObjectAnimator.ofFloat(holder.container, "rotation", -0.8f, 0.8f).apply {
-                duration = 125L + (position % 3) * 14L
-                repeatCount = ObjectAnimator.INFINITE
-                repeatMode = ObjectAnimator.REVERSE
-                interpolator = LinearInterpolator()
-                start()
-            }
-        }
-    }
-
-    private fun handleWidgetClick(ctx: Context, widgetKey: String) {
-        when (widgetKey) {
-            "music" -> {
-                try {
-                    val intent = Intent.makeMainSelectorActivity(
-                        Intent.ACTION_MAIN,
-                        Intent.CATEGORY_APP_MUSIC
-                    )
-                    ctx.startActivity(intent)
-                } catch (_: Exception) {
-                    onWidgetAction("open:music")
-                }
-            }
-            else -> onWidgetAction("open:$widgetKey")
-        }
-    }
-
-    private fun glassDrawable(style: Int, dp: Float, radiusDp: Float): GradientDrawable =
-        GradientDrawable().apply {
-            cornerRadius = radiusDp * dp
-            setStroke((1 * dp).toInt().coerceAtLeast(1), Color.parseColor("#59FFFFFF"))
-            when (style) {
-                1 -> setColor(Color.parseColor("#801C1C22"))
-                2 -> setColor(Color.parseColor("#592F6BE0"))
-                else -> setColor(Color.parseColor("#38FFFFFF"))
-            }
-        }
-
-    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
-        if (holder is AppHolder) {
-            holder.wiggle?.cancel()
-            holder.wiggle = null
-            holder.itemView.rotation = 0f
-        } else if (holder is WidgetHolder) {
-            holder.wiggle?.cancel()
-            holder.wiggle = null
-            holder.container.rotation = 0f
-        }
-        super.onViewRecycled(holder)
-    }
-
-    override fun getItemCount(): Int = cells.size
-}
+                val ringWrap = FrameLayout(ctx).
