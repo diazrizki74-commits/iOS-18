@@ -40,14 +40,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dockRecycler: RecyclerView
     private lateinit var dockAdapter: AppAdapter
     private lateinit var pageDots: LinearLayout
+    private lateinit var searchBarHolder: View
+    private lateinit var searchPillRow: View
     private lateinit var searchPill: TextView
+    private lateinit var btnQuickAdd: TextView
     private lateinit var spotlight: SpotlightOverlay
+
+    private lateinit var topEditBar: View
+    private lateinit var btnCancel: TextView
+    private lateinit var btnEye: ImageView
     private lateinit var btnDone: TextView
-    private lateinit var btnSettings: TextView
+    private lateinit var editDockBar: View
 
     private val allApps = mutableListOf<AppModel>()
     private val dockApps = mutableListOf<AppModel>()
-    private val recentAppsHistory = mutableListOf<AppModel>()   // dipakai untuk "Saran" di Pustaka
+    private val recentAppsHistory = mutableListOf<AppModel>()
     private var editMode = false
     private var pendingReload = false
 
@@ -56,12 +63,12 @@ class MainActivity : AppCompatActivity() {
     private var touchStartY = 0f
     private var swipeHandled = false
 
-    // Pil "Cari" <-> titik halaman
+    // Pil "Search" <-> titik halaman
     private val uiHandler = Handler(Looper.getMainLooper())
     private val showPillRunnable = Runnable { setPillMode(true) }
 
     // App Library
-    private var libMode = 0              // 0 = Kategori, 1 = Daftar A-Z
+    private var libMode = 0
     private var libShowSuggest = true
     private var libShowNew = true
     private var libQuery = ""
@@ -142,7 +149,6 @@ class MainActivity : AppCompatActivity() {
                     swipeHandled = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // Hanya di halaman Home (bukan Pustaka, biar tidak bentrok dengan scroll daftar)
                     val onHomePage = homePager.currentItem < pagerAdapter.itemCount - 1
                     if (!swipeHandled && onHomePage) {
                         val dy = ev.y - touchStartY
@@ -159,35 +165,88 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    // ---------- Pil "Cari" <-> titik halaman ----------
+    // ---------- Pil "Search" + tombol (+) & styling Edit Mode ----------
+
+    private fun glassPill(fillHex: String, radiusDp: Float, strokeHex: String = "#4DFFFFFF"): GradientDrawable {
+        val d = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            cornerRadius = radiusDp * d
+        }
+    }
+
+    private fun glassCircle(fillHex: String = "#3DFFFFFF"): GradientDrawable {
+        val d = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(fillHex))
+            setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#59FFFFFF"))
+        }
+    }
 
     private fun setupSearchPill() {
         val density = resources.displayMetrics.density
-        searchPill.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#47FFFFFF"))
-            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
-            cornerRadius = 13 * density
-        }
+        searchPill.background = glassPill("#42FFFFFF", 14f)
+        btnQuickAdd.background = glassCircle("#42FFFFFF")
+
         val icon = ContextCompat.getDrawable(this, android.R.drawable.ic_menu_search)?.mutate()
         icon?.let {
             it.setTint(Color.WHITE)
-            val s = (16 * density).toInt()
+            val s = (15 * density).toInt()
             it.setBounds(0, 0, s, s)
             searchPill.setCompoundDrawablesRelative(it, null, null, null)
         }
         searchPill.setOnClickListener { spotlight.show() }
+        btnQuickAdd.setOnClickListener { setEditMode(true) }
 
-        // Awal: tampil pil, titik tersembunyi
-        searchPill.alpha = 1f
+        searchPillRow.alpha = 1f
         pageDots.alpha = 0f
     }
 
+    private fun setupEditChrome() {
+        btnCancel.background = glassPill("#42FFFFFF", 17f)
+        btnEye.background = glassCircle("#42FFFFFF")
+        btnDone.background = glassPill("#FF0A84FF", 17f, "#66FFFFFF")
+
+        findViewById<View>(R.id.iconEditWallpaper).background = glassCircle("#42FFFFFF")
+        findViewById<View>(R.id.iconEditHome).background = glassCircle("#42FFFFFF")
+        findViewById<View>(R.id.iconEditWidget).background = glassCircle("#42FFFFFF")
+        findViewById<View>(R.id.iconEditSettings).background = glassCircle("#42FFFFFF")
+
+        btnCancel.setOnClickListener { setEditMode(false) }
+        btnDone.setOnClickListener { setEditMode(false) }
+        btnEye.setOnClickListener {
+            prefs.hideLabels = !prefs.hideLabels
+            pagerAdapter.refresh()
+            Toast.makeText(
+                this,
+                if (prefs.hideLabels) "Label aplikasi disembunyikan" else "Label aplikasi ditampilkan",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        findViewById<View>(R.id.editBtnWallpaper).setOnClickListener {
+            startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+        }
+        findViewById<View>(R.id.editBtnHome).setOnClickListener {
+            showQuickHomeDialog()
+        }
+        findViewById<View>(R.id.editBtnWidget).setOnClickListener {
+            showQuickWidgetDialog()
+        }
+        findViewById<View>(R.id.editBtnSettings).setOnClickListener {
+            showCustomizationDialog()
+        }
+    }
+
     private fun setPillMode(pill: Boolean) {
-        searchPill.animate().cancel()
+        searchPillRow.animate().cancel()
         pageDots.animate().cancel()
-        searchPill.animate().alpha(if (pill) 1f else 0f).setDuration(160).start()
+        searchPillRow.animate().alpha(if (pill) 1f else 0f).setDuration(160).start()
         pageDots.animate().alpha(if (pill) 0f else 1f).setDuration(160).start()
         searchPill.isClickable = pill
+        btnQuickAdd.isClickable = pill
     }
 
     private fun initViews() {
@@ -195,24 +254,26 @@ class MainActivity : AppCompatActivity() {
         dockArea = findViewById(R.id.dockArea)
         dockRecycler = findViewById(R.id.dockRecycler)
         pageDots = findViewById(R.id.pageDots)
+        searchBarHolder = findViewById(R.id.searchBarHolder)
+        searchPillRow = findViewById(R.id.searchPillRow)
         searchPill = findViewById(R.id.searchPill)
-        btnDone = findViewById(R.id.btnDone)
-        btnSettings = findViewById(R.id.btnSettings)
+        btnQuickAdd = findViewById(R.id.btnQuickAdd)
 
-        // Pager full sampai bawah (padding bawah diatur di adapter) supaya App Library lega
-        (homePager.layoutParams as? FrameLayout.LayoutParams)?.let {
-            it.bottomMargin = 0
-            homePager.layoutParams = it
-        }
+        topEditBar = findViewById(R.id.topEditBar)
+        btnCancel = findViewById(R.id.btnCancel)
+        btnEye = findViewById(R.id.btnEye)
+        btnDone = findViewById(R.id.btnDone)
+        editDockBar = findViewById(R.id.editDockBar)
 
         pagerAdapter = HomePagerAdapter(
             pages = listOf(emptyList()),
             prefs = prefs,
-            spanCount = { if (isLandscape()) 6 else 4 },
+            spanCount = { if (isLandscape()) 6 else prefs.gridColumns },
             onAppClick = { app -> if (!editMode) launchApp(app) },
             onAppLongClick = { app, v -> if (!editMode) showAppMenu(app, v, true) },
             onRemoveClick = { app -> hideFromHome(app) },
             onBackgroundLongClick = { setEditMode(true) },
+            onWidgetAction = { action -> handleWidgetAction(action) },
             bindLibrary = { view -> bindLibraryPage(view) }
         )
         homePager.adapter = pagerAdapter
@@ -239,6 +300,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                if (editMode) return
                 val last = pagerAdapter.itemCount - 1
                 val p = when {
                     last <= 0 -> 0f
@@ -260,13 +322,10 @@ class MainActivity : AppCompatActivity() {
         dockRecycler.layoutManager = GridLayoutManager(this, 4)
         dockRecycler.adapter = dockAdapter
 
-        btnDone.setOnClickListener { setEditMode(false) }
-        btnSettings.setOnClickListener { showCustomizationDialog() }
         findViewById<View>(R.id.homeBar).setOnClickListener {
             if (editMode) setEditMode(false)
         }
 
-        // Pencarian Spotlight (swipe turun / tap pil "Cari")
         spotlight = SpotlightOverlay(
             activity = this,
             prefs = prefs,
@@ -277,6 +336,85 @@ class MainActivity : AppCompatActivity() {
         )
 
         setupSearchPill()
+        setupEditChrome()
+    }
+
+    // ---------- Widget actions ----------
+
+    private fun handleWidgetAction(action: String) {
+        val parts = action.split(":")
+        if (parts.size != 2) return
+        val cmd = parts[0]
+        val key = parts[1]
+
+        when (cmd) {
+            "remove" -> {
+                when (key) {
+                    "weather" -> prefs.showWeatherWidget = false
+                    "battery" -> prefs.showBatteryWidget = false
+                    "music" -> prefs.showMusicWidget = false
+                }
+                rebuildHome()
+            }
+            "prev", "next" -> {
+                val delta = if (cmd == "next") 1 else 2
+                when (key) {
+                    "weather" -> prefs.weatherStyle = (prefs.weatherStyle + delta) % 3
+                    "battery" -> prefs.batteryStyle = (prefs.batteryStyle + delta) % 3
+                    "music" -> prefs.musicStyle = (prefs.musicStyle + delta) % 3
+                }
+                pagerAdapter.refresh()
+            }
+            "open" -> {
+                val msg = when (key) {
+                    "weather" -> "Widget Weather aktif"
+                    "battery" -> "Status baterai perangkat real-time"
+                    else -> "Tidak ada pemutar musik bawaan ditemukan"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showQuickHomeDialog() {
+        val opts = arrayOf(
+            "Grid: 4 Kolom",
+            "Grid: 5 Kolom",
+            "Tampilkan / Sembunyikan Label Ikon",
+            "Tampilkan lagi semua app yang disembunyikan"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Pengaturan Home")
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> prefs.gridColumns = 4
+                    1 -> prefs.gridColumns = 5
+                    2 -> prefs.hideLabels = !prefs.hideLabels
+                    3 -> layoutPrefs.edit().remove("hidden").apply()
+                }
+                rebuildHome()
+            }
+            .show()
+    }
+
+    private fun showQuickWidgetDialog() {
+        val names = arrayOf("Weather", "Battery (%)", "Now Playing")
+        val checked = booleanArrayOf(
+            prefs.showWeatherWidget,
+            prefs.showBatteryWidget,
+            prefs.showMusicWidget
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Pilih Widget Home")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                when (which) {
+                    0 -> prefs.showWeatherWidget = isChecked
+                    1 -> prefs.showBatteryWidget = isChecked
+                    2 -> prefs.showMusicWidget = isChecked
+                }
+            }
+            .setPositiveButton("Pasang") { _, _ -> rebuildHome() }
+            .show()
     }
 
     // ---------- Menu tahan lama ----------
@@ -484,7 +622,6 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Animasi dock ----------
 
-    /** p = 0 -> dock terlihat penuh, p = 1 -> dock tersembunyi (App Library). */
     private fun applyDockProgress(p: Float) {
         val travel = dockArea.height + 40 * resources.displayMetrics.density
         dockArea.translationY = travel * p
@@ -493,6 +630,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncDockToCurrentPage() {
+        if (editMode) {
+            applyDockProgress(0f)
+            return
+        }
         val last = pagerAdapter.itemCount - 1
         applyDockProgress(if (last > 0 && homePager.currentItem >= last) 1f else 0f)
     }
@@ -503,8 +644,18 @@ class MainActivity : AppCompatActivity() {
         editMode = on
         pagerAdapter.editMode = on
         pagerAdapter.refresh()
-        btnDone.visibility = if (on) View.VISIBLE else View.GONE
-        btnSettings.visibility = if (on) View.VISIBLE else View.GONE
+        topEditBar.visibility = if (on) View.VISIBLE else View.GONE
+        searchBarHolder.visibility = if (on) View.GONE else View.VISIBLE
+        dockRecycler.visibility = if (on) View.GONE else View.VISIBLE
+        editDockBar.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) {
+            if (homePager.currentItem == pagerAdapter.itemCount - 1 && pagerAdapter.itemCount > 1) {
+                homePager.currentItem = 0
+            }
+            applyDockProgress(0f)
+        } else {
+            syncDockToCurrentPage()
+        }
     }
 
     private fun hiddenSet(): MutableSet<String> =
@@ -522,9 +673,16 @@ class MainActivity : AppCompatActivity() {
         val dockPkgs = dockApps.map { it.packageName }.toSet()
         val homeApps = allApps.filter { it.packageName !in hidden && it.packageName !in dockPkgs }
 
+        val hasWidget = prefs.showWeatherWidget || prefs.showBatteryWidget || prefs.showMusicWidget
+        val firstCount = if (hasWidget) prefs.gridColumns * 3 else prefs.gridColumns * 6
         val pages = mutableListOf<List<AppModel>>()
-        val chunks = homeApps.chunked(24)
-        if (chunks.isEmpty()) pages.add(emptyList()) else pages.addAll(chunks)
+        if (homeApps.isEmpty()) {
+            pages.add(emptyList())
+        } else {
+            pages.add(homeApps.take(firstCount))
+            val rest = homeApps.drop(firstCount)
+            if (rest.isNotEmpty()) pages.addAll(rest.chunked(prefs.gridColumns * 6))
+        }
         pages.add(emptyList()) // halaman terakhir = App Library
 
         pagerAdapter.submit(pages)
@@ -664,9 +822,10 @@ class MainActivity : AppCompatActivity() {
         hideSystemBarsKeepCustomStatusBar()
         if (pendingReload) {
             pendingReload = false
-            loadInstalledApps()   // refresh setelah hapus aplikasi
+            loadInstalledApps()
         } else {
-            refreshLibrary()      // update "Saran"
+            pagerAdapter.refresh()
+            refreshLibrary()
         }
     }
 
