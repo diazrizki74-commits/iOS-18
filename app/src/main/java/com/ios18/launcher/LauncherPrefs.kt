@@ -2,6 +2,8 @@ package com.ios18.launcher
 
 import android.content.Context
 import android.graphics.Color
+import org.json.JSONArray
+import org.json.JSONObject
 
 class LauncherPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("ios18_prefs", Context.MODE_PRIVATE)
@@ -23,4 +25,30 @@ class LauncherPrefs(context: Context) {
     var isLargeIcons: Boolean
         get() = prefs.getBoolean("large_icons", false)
         set(value) = prefs.edit().putBoolean("large_icons", value).apply()
+
+    /** Folder: nama folder -> daftar packageName. Urutan folder dipertahankan. */
+    fun loadFolders(): LinkedHashMap<String, MutableList<String>> {
+        val out = LinkedHashMap<String, MutableList<String>>()
+        val raw = prefs.getString("folders", null) ?: return out
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                val arr = obj.getJSONArray(name)
+                out[name] = MutableList(arr.length()) { arr.getString(it) }
+            }
+        } catch (_: Exception) {
+            // data rusak -> mulai dari kosong
+        }
+        return out
+    }
+
+    fun saveFolders(folders: Map<String, List<String>>) {
+        val obj = JSONObject()
+        for ((name, pkgs) in folders) {
+            obj.put(name, JSONArray(pkgs))
+        }
+        prefs.edit().putString("folders", obj.toString()).apply()
+    }
 }
