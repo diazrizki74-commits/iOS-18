@@ -49,6 +49,18 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean("show_music_widget", true)
         set(value) = prefs.edit().putBoolean("show_music_widget", value).apply()
 
+    var showClockWidget: Boolean
+        get() = prefs.getBoolean("show_clock_widget", false)
+        set(value) = prefs.edit().putBoolean("show_clock_widget", value).apply()
+
+    var showCalendarWidget: Boolean
+        get() = prefs.getBoolean("show_calendar_widget", false)
+        set(value) = prefs.edit().putBoolean("show_calendar_widget", value).apply()
+
+    var showToolsWidget: Boolean
+        get() = prefs.getBoolean("show_tools_widget", false)
+        set(value) = prefs.edit().putBoolean("show_tools_widget", value).apply()
+
     // Gaya kaca widget (0 = Kaca Terang, 1 = Kaca Gelap, 2 = Kaca Biru)
     var weatherStyle: Int
         get() = prefs.getInt("weather_style", 0)
@@ -62,12 +74,22 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getInt("music_style", 0)
         set(value) = prefs.edit().putInt("music_style", value).apply()
 
-    // Sudah melewati setup awal (OnboardingActivity)?
+    var clockStyle: Int
+        get() = prefs.getInt("clock_style", 0)
+        set(value) = prefs.edit().putInt("clock_style", value).apply()
+
+    var calendarStyle: Int
+        get() = prefs.getInt("calendar_style", 0)
+        set(value) = prefs.edit().putInt("calendar_style", value).apply()
+
+    var toolsStyle: Int
+        get() = prefs.getInt("tools_style", 0)
+        set(value) = prefs.edit().putInt("tools_style", value).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean("onboarding_done", false)
         set(value) = prefs.edit().putBoolean("onboarding_done", value).apply()
 
-    /** Folder: nama folder -> daftar packageName. Urutan folder dipertahankan. */
     fun loadFolders(): LinkedHashMap<String, MutableList<String>> {
         val out = LinkedHashMap<String, MutableList<String>>()
         val raw = prefs.getString("folders", null) ?: return out
