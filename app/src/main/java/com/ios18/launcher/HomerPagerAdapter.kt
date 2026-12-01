@@ -114,7 +114,6 @@ class HomePagerAdapter(
                         else -> 1
                     }
                 }
-
                 val idx = halfWidgets.indexOf(cell)
                 val isLastOdd = (idx == halfWidgets.lastIndex) && (halfWidgets.size % 2 == 1)
                 return when {
@@ -127,7 +126,6 @@ class HomePagerAdapter(
         rv.layoutManager = gm
         rv.adapter = gridAdapter
 
-        // Pasang ItemTouchHelper untuk Drag & Drop ikon saat Edit Mode
         (rv.tag as? ItemTouchHelper)?.attachToRecyclerView(null)
         val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
@@ -161,7 +159,6 @@ class HomePagerAdapter(
                 val to = target.bindingAdapterPosition
                 if (from !in cells.indices || to !in cells.indices) return false
                 if (cells[from] !is HomeCell.App || cells[to] !is HomeCell.App) return false
-
                 if (from < to) {
                     for (i in from until to) Collections.swap(cells, i, i + 1)
                 } else {
@@ -203,8 +200,6 @@ class HomePagerAdapter(
         apps.forEach { app ->
             list.add(HomeCell.App(app, prefs.getIconSizeType(app.packageName)))
         }
-
-        // Saat Edit Mode, tampilkan slot grid kosong seperti di video (menit 00:22-00:25)
         if (editMode) {
             val hasWidget = position == 0 && (
                 prefs.showWeatherWidget || prefs.showBatteryWidget ||
@@ -214,8 +209,7 @@ class HomePagerAdapter(
             val targetAppSlots = if (hasWidget) cols * 3 else cols * 5
             val usedAppSlots = apps.sumOf {
                 when (prefs.getIconSizeType(it.packageName)) {
-                    1 -> 2
-                    2 -> 2
+                    1, 2 -> 2
                     3 -> 4
                     else -> 1
                 }
@@ -288,8 +282,7 @@ private class HomePageGridAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
         if (viewType == 0) {
-            val v = LayoutInflater.from(ctx).inflate(R.layout.item_app, parent, false)
-            return AppHolder(v)
+            return AppHolder(LayoutInflater.from(ctx).inflate(R.layout.item_app, parent, false))
         }
         if (viewType == 7) {
             val dp = ctx.resources.displayMetrics.density
@@ -300,7 +293,7 @@ private class HomePageGridAdapter(
                 )
                 setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
             }
-            val slot = View(ctx).apply {
+            box.addView(View(ctx).apply {
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#12FFFFFF"))
                     setStroke((1 * dp).toInt().coerceAtLeast(1), Color.parseColor("#47FFFFFF"))
@@ -310,28 +303,24 @@ private class HomePageGridAdapter(
                     (58 * dp).toInt(),
                     (58 * dp).toInt()
                 ).apply { gravity = Gravity.CENTER }
-            }
-            box.addView(slot)
+            })
             return EmptyHolder(box)
         }
-        val container = FrameLayout(ctx).apply {
+        return WidgetHolder(FrameLayout(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
             clipChildren = false
             clipToPadding = false
-        }
-        return WidgetHolder(container)
+        })
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val cell = cells[position]
         if (holder is AppHolder && cell is HomeCell.App) {
             bindApp(holder, cell.app, cell.sizeType, position)
-            return
-        }
-        if (holder is WidgetHolder) {
+        } else if (holder is WidgetHolder) {
             bindWidget(holder, cell, position)
         }
     }
@@ -344,22 +333,22 @@ private class HomePageGridAdapter(
         val baseSize = if (prefs.isLargeIcons) 66 else 56
         val lp = holder.cardIcon.layoutParams
         when (sizeType) {
-            1 -> { // Wide 2x1
+            1 -> {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.height = (62 * density).toInt()
                 holder.cardIcon.radius = 18f * density
             }
-            2 -> { // Tall 1x2
+            2 -> {
                 lp.width = (62 * density).toInt()
                 lp.height = (138 * density).toInt()
                 holder.cardIcon.radius = 18f * density
             }
-            3 -> { // Large 2x2
+            3 -> {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.height = (138 * density).toInt()
                 holder.cardIcon.radius = 24f * density
             }
-            else -> { // 1x1 standar
+            else -> {
                 lp.width = (baseSize * density).toInt()
                 lp.height = (baseSize * density).toInt()
                 holder.cardIcon.radius = (if (prefs.isLargeIcons) 18 else 15) * density
@@ -367,7 +356,6 @@ private class HomePageGridAdapter(
         }
         holder.cardIcon.layoutParams = lp
         holder.cardIcon.requestLayout()
-
         holder.txtLabel.visibility =
             if (prefs.isLargeIcons || prefs.hideLabels || sizeType != 0) View.GONE else View.VISIBLE
 
@@ -450,16 +438,9 @@ private class HomePageGridAdapter(
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 px(heightDp)
-            ).also {
-                it.setMargins(px(5), px(5), px(5), px(7))
-            }
-            setOnClickListener {
-                if (!editMode) handleWidgetClick(ctx, widgetKey)
-            }
-            setOnLongClickListener {
-                onBackgroundLongClick()
-                true
-            }
+            ).also { it.setMargins(px(5), px(5), px(5), px(7)) }
+            setOnClickListener { if (!editMode) handleWidgetClick(ctx, widgetKey) }
+            setOnLongClickListener { onBackgroundLongClick(); true }
         }
 
         when (cell) {
@@ -469,9 +450,7 @@ private class HomePageGridAdapter(
                     setColorFilter(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(px(22), px(22))
                 })
-                card.addView(View(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                })
+                card.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
                 card.addView(TextView(ctx).apply {
                     text = "Weather"
                     setTextColor(Color.WHITE)
@@ -482,12 +461,229 @@ private class HomePageGridAdapter(
                     text = "Ketuk untuk info lokasi"
                     setTextColor(Color.parseColor("#CCFFFFFF"))
                     textSize = 12f
-                    setPadding(0, px(2), 0, 0)
                 })
             }
-
             is HomeCell.Battery -> {
                 val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                 val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+                val ringWrap = FrameLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(px(48), px(48)) }
+                ringWrap.addView(BatteryRingView(ctx).apply { level = pct })
+                ringWrap.addView(TextView(ctx).apply {
+                    text = "⚡"
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                })
+                card.addView(ringWrap)
+                card.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+                card.addView(TextView(ctx).apply {
+                    text = "$pct%"
+                    setTextColor(Color.WHITE)
+                    textSize = 30f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+            }
+            is HomeCell.Clock -> {
+                card.addView(TextView(ctx).apply {
+                    text = "CLOCK"
+                    setTextColor(Color.parseColor("#B3FFFFFF"))
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+                card.addView(TextClock(ctx).apply {
+                    format12Hour = "HH:mm"
+                    format24Hour = "HH:mm"
+                    setTextColor(Color.WHITE)
+                    textSize = 34f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(TextView(ctx).apply {
+                    text = SimpleDateFormat("EEE, d MMM", Locale("id", "ID")).format(Calendar.getInstance().time)
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    textSize = 12f
+                })
+            }
+            is HomeCell.Calendar -> {
+                val cal = Calendar.getInstance()
+                card.addView(TextView(ctx).apply {
+                    text = SimpleDateFormat("EEEE", Locale("id", "ID")).format(cal.time).uppercase()
+                    setTextColor(Color.parseColor("#FFFF453A"))
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(TextView(ctx).apply {
+                    text = cal.get(Calendar.DAY_OF_MONTH).toString()
+                    setTextColor(Color.WHITE)
+                    textSize = 38f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+                card.addView(TextView(ctx).apply {
+                    text = SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(cal.time)
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    textSize = 12f
+                })
+            }
+            is HomeCell.Tools -> {
+                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val mem = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mem)
+                val availGb = mem.availMem / (1024.0 * 1024.0 * 1024.0)
+                val totalGb = mem.totalMem / (1024.0 * 1024.0 * 1024.0)
+                card.addView(TextView(ctx).apply {
+                    text = "TOOLS"
+                    setTextColor(Color.parseColor("#B3FFFFFF"))
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+                card.addView(TextView(ctx).apply {
+                    text = String.format(Locale.US, "%.1f GB", availGb)
+                    setTextColor(Color.WHITE)
+                    textSize = 26f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                card.addView(TextView(ctx).apply {
+                    text = String.format(Locale.US, "RAM bebas dari %.1f GB", totalGb)
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    textSize = 12f
+                })
+            }
+            is HomeCell.Music -> {
+                val art = FrameLayout(ctx).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#4DFFFFFF"))
+                        setStroke(px(1).coerceAtLeast(1), Color.parseColor("#55FFFFFF"))
+                        cornerRadius = 12f * dp
+                    }
+                    layoutParams = LinearLayout.LayoutParams(px(46), px(46))
+                }
+                art.addView(TextView(ctx).apply {
+                    text = "♫"
+                    textSize = 20f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                val info = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .also { it.marginStart = px(12) }
+                }
+                info.addView(TextView(ctx).apply {
+                    text = "Now Playing"
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                info.addView(TextView(ctx).apply {
+                    text = "Ketuk untuk putar musik di HP"
+                    setTextColor(Color.parseColor("#CCFFFFFF"))
+                    textSize = 12f
+                    maxLines = 1
+                })
+                card.addView(art)
+                card.addView(info)
+            }
+            else -> Unit
+        }
+        holder.container.addView(card)
 
-                val ringWrap = FrameLayout(ctx).
+        if (editMode) {
+            holder.container.addView(TextView(ctx).apply {
+                text = "–"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#CC48484C"))
+                    setStroke(px(1).coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
+                }
+                layoutParams = FrameLayout.LayoutParams(px(24), px(24)).also {
+                    it.gravity = Gravity.TOP or Gravity.START
+                }
+                setOnClickListener { onWidgetAction("remove:$widgetKey") }
+            })
+
+            val arrows = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#47FFFFFF"))
+                    setStroke(px(1).coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
+                    cornerRadius = 12f * dp
+                }
+                layoutParams = FrameLayout.LayoutParams(px(52), px(24)).also {
+                    it.gravity = Gravity.TOP or Gravity.END
+                    it.marginEnd = px(6)
+                    it.topMargin = px(2)
+                }
+            }
+            arrows.addView(TextView(ctx).apply {
+                text = "‹"
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener { onWidgetAction("prev:$widgetKey") }
+            })
+            arrows.addView(TextView(ctx).apply {
+                text = "›"
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener { onWidgetAction("next:$widgetKey") }
+            })
+            holder.container.addView(arrows)
+
+            holder.wiggle = ObjectAnimator.ofFloat(holder.container, "rotation", -0.8f, 0.8f).apply {
+                duration = 125L + (position % 3) * 14L
+                repeatCount = ObjectAnimator.INFINITE
+                repeatMode = ObjectAnimator.REVERSE
+                interpolator = LinearInterpolator()
+                start()
+            }
+        }
+    }
+
+    private fun handleWidgetClick(ctx: Context, widgetKey: String) {
+        if (widgetKey == "music") {
+            try {
+                ctx.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+            } catch (_: Exception) {
+                onWidgetAction("open:music")
+            }
+        } else {
+            onWidgetAction("open:$widgetKey")
+        }
+    }
+
+    private fun glassDrawable(style: Int, dp: Float, radiusDp: Float): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = radiusDp * dp
+            setStroke((1 * dp).toInt().coerceAtLeast(1), Color.parseColor("#59FFFFFF"))
+            when (style) {
+                1 -> setColor(Color.parseColor("#801C1C22"))
+                2 -> setColor(Color.parseColor("#592F6BE0"))
+                else -> setColor(Color.parseColor("#38FFFFFF"))
+            }
+        }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is AppHolder) {
+            holder.wiggle?.cancel()
+            holder.wiggle = null
+            holder.itemView.rotation = 0f
+        } else if (holder is WidgetHolder) {
+            holder.wiggle?.cancel()
+            holder.wiggle = null
+            holder.container.rotation = 0f
+        }
+        super.onViewRecycled(holder)
+    }
+
+    override fun getItemCount(): Int = cells.size
+}
