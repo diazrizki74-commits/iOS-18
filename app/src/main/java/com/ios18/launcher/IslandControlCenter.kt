@@ -2,8 +2,6 @@ package com.ios18.launcher
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -384,8 +383,7 @@ class ControlCenterController(
 
     fun toggleDnd(filterMode: Int? = null): Boolean {
         if (!notificationManager.isNotificationPolicyAccessGranted) {
-            onRequestClosePanel()
-            launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            openDndPermission()
             return false
         }
         val target = filterMode ?: if (isDndEnabled()) {
@@ -416,7 +414,6 @@ class ControlCenterController(
     }
 
     fun isWifiEnabled(): Boolean = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
-
     fun isBluetoothEnabled(): Boolean = runCatching { bluetoothAdapter?.isEnabled == true }.getOrDefault(false)
 
     fun isAirplaneEnabled(): Boolean {
@@ -431,6 +428,32 @@ class ControlCenterController(
             val caps = connectivityManager.getNetworkCapabilities(net) ?: return false
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
         }.getOrDefault(false)
+    }
+
+    fun isNotificationListenerEnabled(): Boolean {
+        val expected = ComponentName(service, IslandNotificationListener::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(
+            service.contentResolver, "enabled_notification_listeners"
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    fun canWriteSettings(): Boolean = Settings.System.canWrite(service)
+    fun isDndPolicyGranted(): Boolean = notificationManager.isNotificationPolicyAccessGranted
+
+    fun openNotificationListenerPermission() {
+        onRequestClosePanel()
+        launchIntent(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    fun openWriteSettingsPermission() {
+        onRequestClosePanel()
+        launchIntent(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${service.packageName}")))
+    }
+
+    fun openDndPermission() {
+        onRequestClosePanel()
+        launchIntent(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
     }
 
     fun openWifiPanel() {
@@ -507,11 +530,6 @@ class ControlCenterController(
         }
     }
 
-    private fun openWriteSettingsPermission() {
-        onRequestClosePanel()
-        launchIntent(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${service.packageName}")))
-    }
-
     private fun launchIntent(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { service.startActivity(intent) }
@@ -522,8 +540,14 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
 
     private lateinit var wm: WindowManager
     private lateinit var controller: ControlCenterController
-    private lateinit var prefs: LauncherPrefs
+    private lateinit var rawPrefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+        if (key == "show_dynamic_island") {
+            IslandStateBus.setDynamicIslandEnabled(sp.getBoolean("show_dynamic_island", true))
+        }
+    }
 
     private var islandContainer: FrameLayout? = null
     private var islandParams: WindowManager.LayoutParams? = null
@@ -536,6 +560,7 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
     private var isCcOpen = false
     private var isConnectivityExpanded = false
     private var isFocusExpanded = false
+    private var isPermissionsExpanded = false
 
     private var torchBtn: LinearLayout? = null
     private var dndBtn: LinearLayout? = null
@@ -564,8 +589,10 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        prefs = LauncherPrefs(this)
-        IslandStateBus.setDynamicIslandEnabled(prefs.showDynamicIsland)
+        rawPrefs = getSharedPreferences("ios18_prefs", Context.MODE_PRIVATE)
+        rawPrefs.registerOnSharedPreferenceChangeListener(prefListener)
+
+        IslandStateBus.setDynamicIslandEnabled(rawPrefs.getBoolean("show_dynamic_island", true))
         IslandStateBus.addListener(this)
 
         controller = ControlCenterController(
@@ -591,6 +618,7 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         IslandStateBus.removeListener(this)
+        runCatching { rawPrefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(batteryReceiver) }
         controller.release()
         islandContainer?.let { runCatching { wm.removeView(it) } }
@@ -929,6 +957,7 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
         isCcOpen = true
         isConnectivityExpanded = false
         isFocusExpanded = false
+        isPermissionsExpanded = false
 
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#B80A0C12"))
@@ -1019,9 +1048,17 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
             setTextColor(Color.parseColor("#E5E5EA"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        topBar.addView(pillButton("🔑 Izin", "#3A3A3C") {
+            isPermissionsExpanded = true
+            buildControlCenterContent()
+        })
         topBar.addView(pillButton("⏻ Lock", "#3A3A3C") { controller.lockScreen() })
         root.addView(topBar)
 
+        if (isPermissionsExpanded) {
+            buildExpandedPermissions(root)
+            return
+        }
         if (isConnectivityExpanded) {
             buildExpandedConnectivity(root)
             return
@@ -1132,6 +1169,50 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
 
         refreshControlCenterToggles()
         refreshControlCenterMedia()
+    }
+
+    private fun buildExpandedPermissions(root: LinearLayout) {
+        root.addView(pillButton("← Kembali", "#3A3A3C") {
+            isPermissionsExpanded = false
+            buildControlCenterContent()
+        })
+        val items = listOf(
+            Triple(
+                "🔔  Akses Notifikasi & Musik",
+                if (controller.isNotificationListenerEnabled()) "✅ Aktif" else "❌ Ketuk untuk aktifkan"
+            ) { controller.openNotificationListenerPermission() },
+            Triple(
+                "☀  Ubah Pengaturan Sistem (Brightness & Rotasi)",
+                if (controller.canWriteSettings()) "✅ Aktif" else "❌ Ketuk untuk aktifkan"
+            ) { controller.openWriteSettingsPermission() },
+            Triple(
+                "🌙  Izin Jangan Ganggu (Focus / DND)",
+                if (controller.isDndPolicyGranted()) "✅ Aktif" else "❌ Ketuk untuk aktifkan"
+            ) { controller.openDndPermission() }
+        )
+        for ((title, sub, action) in items) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glassCard(20)
+                setPadding(dp(18), dp(14), dp(18), dp(14))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+                setOnClickListener { action() }
+            }
+            row.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            })
+            row.addView(TextView(this).apply {
+                text = sub
+                textSize = 12f
+                setTextColor(Color.parseColor("#AEAEB2"))
+            })
+            root.addView(row)
+        }
     }
 
     private fun buildConnectivityCard(): View {
@@ -1466,52 +1547,5 @@ class IslandControlAccessibilityService : AccessibilityService(), IslandStateBus
         mediaTitleTv?.text = m.title
         mediaArtistTv?.text = m.artist
         mediaPlayBtn?.text = if (m.isPlaying) "⏸" else "▶"
-    }
-}
-
-object OverlayPermissionHelper {
-    fun isAccessibilityEnabled(context: Context): Boolean {
-        val expected = ComponentName(context, IslandControlAccessibilityService::class.java).flattenToString()
-        val enabled = Settings.Secure.getString(
-            context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
-    }
-
-    fun isNotificationListenerEnabled(context: Context): Boolean {
-        val expected = ComponentName(context, IslandNotificationListener::class.java).flattenToString()
-        val enabled = Settings.Secure.getString(
-            context.contentResolver, "enabled_notification_listeners"
-        ) ?: return false
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
-    }
-
-    fun showSetupDialog(activity: Activity) {
-        val accOk = isAccessibilityEnabled(activity)
-        val notifOk = isNotificationListenerEnabled(activity)
-        val writeOk = Settings.System.canWrite(activity)
-        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val dndOk = nm.isNotificationPolicyAccessGranted
-
-        val items = arrayOf(
-            "${if (accOk) "✅" else "❌"} Accessibility Service (Overlay Global)",
-            "${if (notifOk) "✅" else "❌"} Akses Notifikasi & Musik",
-            "${if (writeOk) "✅" else "❌"} Ubah Pengaturan (Brightness & Rotasi)",
-            "${if (dndOk) "✅" else "❌"} Izin Jangan Ganggu (Focus/DND)"
-        )
-
-        AlertDialog.Builder(activity)
-            .setTitle("Setup Dynamic Island & Control Center")
-            .setItems(items) { _, which ->
-                val intent = when (which) {
-                    0 -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    1 -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                    2 -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${activity.packageName}"))
-                    else -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                }
-                runCatching { activity.startActivity(intent) }
-            }
-            .setPositiveButton("Tutup", null)
-            .show()
     }
 }
